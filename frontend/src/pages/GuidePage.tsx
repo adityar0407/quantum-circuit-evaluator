@@ -6,7 +6,7 @@ const architectureSteps = [
   "QCE backend services",
   "Compiler backends",
   "Logical IR",
-  "Resource estimators",
+  "Microsoft QRE",
   "Results and export",
 ];
 
@@ -38,17 +38,17 @@ const integrations = [
   },
   {
     name: "FTarget model",
-    tool: "The architecture object that keeps gate support, timing, error profile, topology, and routing preferences together.",
-    sends: "Architecture presets and user-edited physical profile settings.",
-    receives: "A validated target object plus exported topology data used by compilers and estimators.",
+    tool: "The logical architecture object that defines supported gates, topology, and routing preferences for compilation.",
+    sends: "Architecture presets, connectivity settings, and compiler operation weights.",
+    receives: "A validated target object plus exported topology data used by compilers, validation, and run export.",
     adapter: "backend/target_creation/target.py, backend/services/target_service.py",
   },
   {
-    name: "Native QRE estimator",
-    tool: "QCE's local resource-estimation path for fault-tolerant overhead, runtime, RQOps, and qubit counts.",
-    sends: "Logical IR, physical hardware profile, QEC settings, compiler metadata, and selected surface-code assumptions.",
-    receives: "Resource metrics, logical and physical count breakdowns, warnings, and export-ready estimator payloads.",
-    adapter: "backend/services/resource_estimators/native_qre.py, backend/services/estimation_context.py",
+    name: "Microsoft Quantum Resource Estimator",
+    tool: "Direct fault-tolerant estimation through the installed Microsoft qdk.qre API. QCE has no heuristic estimator fallback.",
+    sends: "A real qdk.qre.Trace, explicit physical hardware values, surface-code settings, rotation-synthesis settings, and the target failure probability.",
+    receives: "Physical qubits, runtime, estimated error, selected code distance, magic-state factory costs, and Pareto candidates.",
+    adapter: "backend/services/resource_estimators/microsoft_qre.py, backend/services/resource_estimators/qre_trace_adapter.py",
   },
 ];
 
@@ -102,8 +102,8 @@ const functionGroups = [
     functions: [
       {
         name: "build_target(...)",
-        purpose: "Constructs the selected FTarget from preset and physical-profile configuration.",
-        inputs: "Architecture preset, gate set, connectivity, timing, and error settings.",
+        purpose: "Constructs the selected compiler target from its architecture configuration.",
+        inputs: "Architecture preset, logical gate set, connectivity, and compiler weights.",
         output: "Validated FTarget.",
         usedBy: "Target preview and compiler services.",
         assumptions: "FTarget owns architecture data; compiler backends consume it but do not replace it.",
@@ -163,16 +163,16 @@ const functionGroups = [
         purpose: "Turns the compiled circuit and target context into QCE's backend-neutral Logical IR.",
         inputs: "Compiled QuantumCircuit, FTarget, compiler name, and compiler artifacts.",
         output: "Logical IR with operations, counts, architecture metadata, and validation.",
-        usedBy: "Resource estimators and run export.",
+        usedBy: "Microsoft QRE and run export.",
         assumptions: "The IR is the boundary between compilation and estimation.",
       },
       {
-        name: "NativeQreEstimator.estimate(...)",
-        purpose: "Computes local resource-estimation metrics from the Logical IR and surface-code settings.",
+        name: "MicrosoftQreEstimator.estimate(...)",
+        purpose: "Builds and executes a real Microsoft QDK resource estimate from the compacted active circuit.",
         inputs: "Compilation result with Logical IR, target profile, and QEC parameters.",
-        output: "Physical qubits, runtime, RQOps, logical/physical count breakdowns, and warnings.",
+        output: "Physical qubits, runtime, estimated error, code distance, factory costs, execution identity, and QDK version.",
         usedBy: "Estimator registry during run evaluation.",
-        assumptions: "Native operation support is validated before estimation so unsupported gates do not silently disappear.",
+        assumptions: "Missing QDK support, unsupported operations, remote operations, and infeasible model combinations fail without substituted numbers.",
       },
     ],
   },
@@ -182,7 +182,7 @@ const researchAreas = [
   {
     area: "Architecture-aware compilation",
     reference: "Qiskit Target abstractions and QCE's FTarget model.",
-    contribution: "Keeps gate availability, coupling, timing, error rates, and architecture labels in one inspectable object.",
+    contribution: "Keeps gate availability, coupling, compiler weights, and architecture labels in one inspectable object.",
     influence: "target_service.py, target_creation/target.py, qiskit_ftarget.py.",
   },
   {
@@ -195,7 +195,7 @@ const researchAreas = [
     area: "Fault-tolerant resource estimation",
     reference: "Surface-code overhead models and resource-estimation methodology.",
     contribution: "Connects logical operations to distance, cycles, physical-qubit overhead, and runtime estimates.",
-    influence: "native_qre.py, estimation_context.py, run_export.py.",
+    influence: "microsoft_qre.py, qre_trace_adapter.py, physical_qdk_adapter.py, estimation_context.py, run_export.py.",
   },
   {
     area: "Intermediate representations",
@@ -232,7 +232,7 @@ const glossaryGroups = [
     group: "Architecture terms",
     terms: [
       ["FTarget", "QCE's target object for supported gates, physical profile, coupling map, and architecture metadata."],
-      ["Physical profile", "The gate timing and error-rate assumptions attached to a selected architecture."],
+      ["Physical profile", "The gate timing and error-rate assumptions sent to Microsoft QRE after compilation."],
       ["Routing preference", "A target-level hint used to describe which gates or paths are preferred during compilation."],
     ],
   },
@@ -240,6 +240,7 @@ const glossaryGroups = [
     group: "Routing terms",
     terms: [
       ["Coupling map", "The graph of physical qubit connections that two-qubit operations must respect."],
+      ["Manhattan radius", "For tiled layouts, the maximum row-plus-column distance used to connect qubits inside a tile. It is not a guaranteed neighbor count."],
       ["SWAP legalization", "The process of replacing or routing non-adjacent interactions so the circuit respects topology."],
       ["Topology validation", "A structural check that compiled two-qubit operations match the selected architecture graph."],
     ],
@@ -255,7 +256,7 @@ const glossaryGroups = [
   {
     group: "Estimator outputs",
     terms: [
-      ["RQOps", "Resource-qualified operations counted after compiler and estimator assumptions are applied."],
+      ["rQOPS", "A metric from the deprecated estimator interface. The current qdk.qre API does not provide it, so QCE reports it as unavailable."],
       ["Logical IR", "QCE's compiler-neutral operation list passed into resource-estimation services."],
       ["Physical qubits", "The estimated physical-qubit footprint after applying the selected QEC model."],
     ],
@@ -296,7 +297,7 @@ export function DocsPage() {
             <div className="docs-prose">
               <p>
                 QCE connects multiple open-source quantum tools through one backend workflow.
-                Qiskit acts as the common circuit layer so circuits can move between intake, compilation, target configuration, and resource estimation without creating a dependency maze.
+                Qiskit is the common circuit layer for intake and compilation. Logical IR then forms the explicit boundary between the compiler and Microsoft QRE.
               </p>
             </div>
             <div className="docs-overview-block">
@@ -367,13 +368,25 @@ export function DocsPage() {
                 <strong>Example:</strong> In Stage 2, you can select a heavy-hex layout so the compiler respects its allowed qubit connections. In Stage 3, you can enter a two-qubit error rate and gate time measured from a particular device. The layout controls compilation; the measured values control the estimate.
               </p>
               <p>
-                <strong>Hardware type</strong> selects the calculation method. Neutral-atom estimates include atom-movement costs; standard estimates do not. This setting does not change the architecture selected in Stage 2.
+                <strong>Hardware type</strong> selects the Microsoft QRE physical gate, error, and timing model. It does not change the architecture selected in Stage 2.
               </p>
               <p>
                 <strong>Recommended values</strong> are QCE's included starting values. They are useful for exploration, not a claim about a specific physical device. Choose custom values when reproducing a paper, using calibration data, or testing a specific assumption.
               </p>
               <p>
-                <strong>Force code-cycle count</strong> replaces the calculated number of error-correction cycles with a fixed number. Leave it blank unless a controlled experiment requires that override.
+                <strong>Recommended error correction does not fix the code distance.</strong> QCE asks QDK to evaluate its supported odd distances and selects the smallest physical-qubit result that satisfies the target failure probability. The model-specific fields appear only in advanced mode.
+              </p>
+              <p>
+                <strong>Code-cycle time override</strong> replaces the QDK surface-code model's calculated syndrome-cycle duration with a value in nanoseconds. Leave it blank unless a controlled experiment requires that override.
+              </p>
+              <p>
+                <strong>Tiled-layout dimensions multiply.</strong> A layout with one tile, <code>n=5</code>, and <code>m=5</code> contains 25 target qubits. It is not a five-qubit target. The <code>k_intra</code> value is a Manhattan-distance radius, not a promise that each qubit has that many neighbors.
+              </p>
+              <p>
+                <strong>Target width and estimator width can differ.</strong> The compiler may route a small circuit on a larger target. Before estimation, QCE removes only qubit wires untouched by every compiled operation and records the complete old-to-new mapping in the run export. Operated, reset, and measured ancillas are retained.
+              </p>
+              <p>
+                <strong>Estimation fails closed.</strong> If QDK is missing, a remote operation has unimplemented link costs, or the selected QEC/factory combination is infeasible, QCE returns an error instead of a local approximation. Successful results show the QDK version, API, and “no fallback” execution status.
               </p>
             </div>
             <h3>Frontend-to-backend values</h3>
@@ -383,7 +396,7 @@ export function DocsPage() {
               <div><span>Enter my own values</span><code>custom</code></div>
               <div><span>Standard quantum hardware</span><code>gate_based</code></div>
               <div><span>Neutral-atom hardware</span><code>neutral_atom</code></div>
-              <div><span>Force code-cycle count</span><code>code_cycle_override</code></div>
+              <div><span>Code-cycle time override (ns)</span><code>code_cycle_override</code></div>
             </div>
           </section>
 

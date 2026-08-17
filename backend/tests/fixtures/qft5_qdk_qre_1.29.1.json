@@ -1,0 +1,16 @@
+{
+  "fixture_status": "golden_direct_qdk_qre",
+  "qdk_version": "1.29.1",
+  "api": "qdk.qre.Trace.estimate",
+  "circuit": "qft5_h_rz_cx.qasm",
+  "target": "five-node directed complete coupling map",
+  "physical_qubits": 33486,
+  "runtime_ns": 1570800,
+  "logical_error": 0.000021802951668151963,
+  "selected_code_distance": 17,
+  "active_qubits": 5,
+  "qre_compute_qubits": 18,
+  "factory_count": 1,
+  "physical_qubits_for_algorithm": 10386,
+  "physical_qubits_for_factories": 23100
+}

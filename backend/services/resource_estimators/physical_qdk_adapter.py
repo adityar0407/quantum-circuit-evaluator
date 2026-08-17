@@ -8,29 +8,28 @@ from backend.services.resource_estimators.base import ResourceEstimatorError
 
 
 CUSTOM_PHYSICAL_FIELDS = (
-    "physical_modality",
     "one_qubit_gate_error_rate",
     "sx_gate_error_rate",
     "two_qubit_gate_error_rate",
     "measurement_error_rate",
-    "idle_error_rate",
     "one_qubit_gate_time",
     "sx_gate_time",
     "two_qubit_gate_time",
     "measurement_time",
-    "cycle_time",
 )
 
 VERIFIED_QDK_HARDWARE_MODELS = {
     "gate_based": {
         "label": "GateBased",
         "class": "GateBased",
-        "description": "QDK gate-based physical qubit model verified with native QRE lattice-surgery traces.",
+        "description": "Microsoft QDK gate-based architecture used by the qdk.qre estimator.",
+        "supported_qec_models": ["surface_code"],
     },
     "neutral_atom": {
         "label": "NeutralAtom",
         "class": "NeutralAtom",
-        "description": "QDK neutral-atom physical qubit model verified with native QRE lattice-surgery traces.",
+        "description": "Microsoft QDK neutral-atom architecture used by the qdk.qre estimator.",
+        "supported_qec_models": ["surface_code", "surface_code_low_move"],
     },
 }
 
@@ -74,9 +73,9 @@ def physical_profile_capabilities() -> dict[str, Any]:
         "verified_builtin_models": [
             {
                 "key": key,
-                **value,
+                **{field: field_value for field, field_value in value.items() if field != "supported_qec_models"},
                 "defaults": _default_profile_for_model(key).to_dict(),
-                "supported_qec_models": ["surface_code"],
+                "supported_qec_models": value["supported_qec_models"],
             }
             for key, value in VERIFIED_QDK_HARDWARE_MODELS.items()
         ],
@@ -85,22 +84,19 @@ def physical_profile_capabilities() -> dict[str, Any]:
             for key, value in UNSUPPORTED_QDK_HARDWARE_MODELS.items()
         ],
         "custom_profile_fields": [
-            {"key": "physical_modality", "type": "string", "unit": None, "default": "gate_based"},
             {"key": "one_qubit_gate_error_rate", "type": "probability", "unit": None, "default": 1e-4},
             {"key": "sx_gate_error_rate", "type": "probability", "unit": None, "default": None},
             {"key": "two_qubit_gate_error_rate", "type": "probability", "unit": None, "default": 1e-3},
             {"key": "measurement_error_rate", "type": "probability", "unit": None, "default": 2e-4},
-            {"key": "idle_error_rate", "type": "probability", "unit": None, "default": 1e-5},
             {"key": "one_qubit_gate_time", "type": "duration", "unit": "seconds", "default": 50e-9},
             {"key": "sx_gate_time", "type": "duration", "unit": "seconds", "default": None},
             {"key": "two_qubit_gate_time", "type": "duration", "unit": "seconds", "default": 300e-9},
             {"key": "measurement_time", "type": "duration", "unit": "seconds", "default": 800e-9},
-            {"key": "cycle_time", "type": "duration", "unit": "seconds", "default": 1e-6},
         ],
         "mapping_notes": [
             "GateBased requires a single QDK error_rate, so the adapter uses max(1Q error, SX error, 2Q error, measurement error).",
             "NeutralAtom accepts separate one-qubit, two-qubit/Rydberg, and measurement error/time values.",
-            "idle_error_rate and cycle_time are retained for traceability but are currently ignored by both verified QDK hardware models.",
+            "Idle error and a standalone cycle time are not requested because the verified qdk.qre models do not consume them.",
         ],
     }
 
@@ -112,22 +108,25 @@ def _gate_based_model(profile: PhysicalHardwareProfile) -> PhysicalQdkModelMappi
         profile.two_qubit_gate_error_rate,
         profile.measurement_error_rate,
     )
-    parameters = {
+    model_parameters = {
         "error_rate": error_rate,
         "gate_time": _seconds_to_ns_int(profile.one_qubit_gate_time),
-        "sx_gate_time": _seconds_to_ns_int(_sx_gate_time(profile)),
-        "sx_gate_error_rate": _sx_gate_error_rate(profile),
         "measurement_time": _seconds_to_ns_int(profile.measurement_time),
         "two_qubit_gate_time": _seconds_to_ns_int(profile.two_qubit_gate_time),
     }
-    model = _build_optional_qdk_model("GateBased", parameters)
+    metadata_parameters = {
+        **model_parameters,
+        "sx_gate_time": _seconds_to_ns_int(_sx_gate_time(profile)),
+        "sx_gate_error_rate": _sx_gate_error_rate(profile),
+    }
+    model = _build_qdk_model("GateBased", model_parameters)
     return PhysicalQdkModelMapping(
         model=model,
         metadata=_metadata(
             profile,
             model_key="gate_based",
             model_class="GateBased",
-            parameters=parameters,
+            parameters=metadata_parameters,
             mapping={
                 "error_rate": [
                     "max(one_qubit_gate_error_rate, sx_gate_error_rate, two_qubit_gate_error_rate, measurement_error_rate)",
@@ -157,24 +156,27 @@ def _gate_based_model(profile: PhysicalHardwareProfile) -> PhysicalQdkModelMappi
 
 
 def _neutral_atom_model(profile: PhysicalHardwareProfile) -> PhysicalQdkModelMapping:
-    parameters = {
+    model_parameters = {
         "rydberg_time": _seconds_to_ns_int(profile.two_qubit_gate_time),
         "rydberg_error": profile.two_qubit_gate_error_rate,
         "one_qubit_time": _seconds_to_ns_int(profile.one_qubit_gate_time),
         "one_qubit_error": profile.one_qubit_gate_error_rate,
-        "sx_gate_time": _seconds_to_ns_int(_sx_gate_time(profile)),
-        "sx_gate_error_rate": _sx_gate_error_rate(profile),
         "measurement_time": _seconds_to_ns_int(profile.measurement_time),
         "measurement_error": profile.measurement_error_rate,
     }
-    model = _build_optional_qdk_model("NeutralAtom", parameters)
+    metadata_parameters = {
+        **model_parameters,
+        "sx_gate_time": _seconds_to_ns_int(_sx_gate_time(profile)),
+        "sx_gate_error_rate": _sx_gate_error_rate(profile),
+    }
+    model = _build_qdk_model("NeutralAtom", model_parameters)
     return PhysicalQdkModelMapping(
         model=model,
         metadata=_metadata(
             profile,
             model_key="neutral_atom",
             model_class="NeutralAtom",
-            parameters=parameters,
+            parameters=metadata_parameters,
             mapping={
                 "rydberg_time": ["two_qubit_gate_time seconds -> integer ns"],
                 "rydberg_error": ["two_qubit_gate_error_rate"],
@@ -292,15 +294,16 @@ def _sx_gate_error_rate(profile: PhysicalHardwareProfile) -> float:
     return profile.sx_gate_error_rate if profile.sx_gate_error_rate is not None else profile.one_qubit_gate_error_rate
 
 
-def _build_optional_qdk_model(model_name: str, parameters: dict[str, Any]) -> Any:
+def _build_qdk_model(model_name: str, parameters: dict[str, Any]) -> Any:
     try:
         from qdk.qre.models import qubits as qdk_qubits
-
+    except (ImportError, ModuleNotFoundError) as exc:
+        raise ResourceEstimatorError(
+            "Microsoft QRE hardware models are unavailable. Install the pinned qdk[qre] dependency; "
+            "QCE will not substitute a local hardware model."
+        ) from exc
+    try:
         model_class = getattr(qdk_qubits, model_name)
         return model_class(**parameters)
-    except Exception:
-        return {
-            "model_class": model_name,
-            "parameters": parameters,
-            "backend": "local_fallback",
-        }
+    except Exception as exc:
+        raise ResourceEstimatorError(f"Unable to construct Microsoft QRE {model_name} hardware model: {exc}") from exc

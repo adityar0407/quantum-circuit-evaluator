@@ -49,17 +49,15 @@ def _build_logical_architecture(target: Any) -> LogicalArchitecture:
 def _build_physical_hardware_profile(raw: Any) -> PhysicalHardwareProfile:
     payload = _as_dict(raw)
     mode = str(payload.get("physical_profile_mode", PhysicalHardwareProfile.physical_profile_mode))
+    hardware_model = str(payload.get("qdk_hardware_model", PhysicalHardwareProfile.qdk_hardware_model))
     if mode == "custom":
         required = (
-            "physical_modality",
             "one_qubit_gate_error_rate",
             "two_qubit_gate_error_rate",
             "measurement_error_rate",
-            "idle_error_rate",
             "one_qubit_gate_time",
             "two_qubit_gate_time",
             "measurement_time",
-            "cycle_time",
         )
         for field in required:
             if field not in payload or payload.get(field) in {None, ""}:
@@ -67,7 +65,7 @@ def _build_physical_hardware_profile(raw: Any) -> PhysicalHardwareProfile:
 
     return PhysicalHardwareProfile(
         physical_profile_mode=mode,
-        qdk_hardware_model=str(payload.get("qdk_hardware_model", PhysicalHardwareProfile.qdk_hardware_model)),
+        qdk_hardware_model=hardware_model,
         one_qubit_gate_error_rate=float(payload.get("one_qubit_gate_error_rate", PhysicalHardwareProfile.one_qubit_gate_error_rate)),
         sx_gate_error_rate=_optional_float(payload.get("sx_gate_error_rate")),
         two_qubit_gate_error_rate=float(payload.get("two_qubit_gate_error_rate", PhysicalHardwareProfile.two_qubit_gate_error_rate)),
@@ -78,7 +76,7 @@ def _build_physical_hardware_profile(raw: Any) -> PhysicalHardwareProfile:
         two_qubit_gate_time=float(payload.get("two_qubit_gate_time", PhysicalHardwareProfile.two_qubit_gate_time)),
         measurement_time=float(payload.get("measurement_time", PhysicalHardwareProfile.measurement_time)),
         cycle_time=float(payload.get("cycle_time", PhysicalHardwareProfile.cycle_time)),
-        physical_modality=str(payload.get("physical_modality", PhysicalHardwareProfile.physical_modality)),
+        physical_modality=str(payload.get("physical_modality", hardware_model)),
     )
 
 

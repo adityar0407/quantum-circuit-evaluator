@@ -27,18 +27,20 @@ def build_reproducible_run_export(
     run_id = f"run_{uuid4().hex}"
     logical_ir = compilation.logical_ir.to_dict() if compilation.logical_ir is not None else None
     logical_analysis = logical_ir.get("metadata", {}).get("analysis") if logical_ir is not None else None
-    qre_trace = metrics.get("native_qre_trace", {})
+    qre_trace = metrics.get("qre_trace", {})
     qre_assumptions = metrics.get("qre_assumptions", {})
+    qre_execution = metrics.get("qre_execution", {})
     comparison_readiness = _architecture_comparison_readiness(compilation)
 
     return {
-        "schema_version": "reproducible_run_export.v1",
+        "schema_version": "reproducible_run_export.v2",
         "run_id": run_id,
         "timestamp": timestamp,
         "input": {
             "original_qasm": qasm,
             "requested_compiler_backend": requested_compiler_backend,
             "requested_resource_estimator": requested_resource_estimator,
+            "selected_resource_estimator": resource_estimator_key,
             "requested_estimation_profiles": estimation_profiles or {},
         },
         "compilation": {
@@ -66,18 +68,20 @@ def build_reproducible_run_export(
         "qre_input": {
             "input_representation": qre_assumptions.get("input_representation"),
             "trace_operation_summary": {
-                "compute_qubits": qre_trace.get("compute_qubits"),
+                "source_qubits": qre_trace.get("source_qubit_count"),
+                "active_qubits": qre_trace.get("active_qubit_count"),
+                "removed_inactive_qubits": qre_trace.get("removed_inactive_qubit_count"),
                 "mapped_operation_count": qre_trace.get("mapped_operation_count"),
                 "skipped_operation_count": qre_trace.get("skipped_operation_count"),
-                "mapped_operations": qre_trace.get("mapped_operations", []),
             },
+            "active_qubit_mapping": qre_trace.get("qubit_mapping", {}),
             "logical_ir_to_qre_mapping": qre_trace.get("mapped_operations", []),
             "angle_parameters": _angle_parameters(qre_trace),
             "skipped_operations": qre_trace.get("skipped_operations", []),
-            "mapping_warnings": qre_trace.get("mapping_notes", []),
+            "compaction_policy": qre_trace.get("compaction_policy"),
             "trace_json": qre_trace.get("trace_json"),
-            "lattice_surgery_trace": metrics.get("native_qre_lattice_surgery"),
         },
+        "qre_execution": qre_execution,
         "estimation_assumptions": {
             "physical_hardware_profile": qre_assumptions.get("physical_hardware_profile"),
             "physical_hardware": qre_assumptions.get("physical_hardware"),
@@ -90,10 +94,10 @@ def build_reproducible_run_export(
             "error_budget": qre_assumptions.get("max_error"),
             "qdk_version": qre_assumptions.get("qdk_version") or metrics.get("qdk_version"),
             "estimator_mode": qre_assumptions.get("estimator_mode") or metrics.get("qre_mode"),
-            "native_qre_version": qre_assumptions.get("native_qre_version") or metrics.get("native_qre_version"),
-            "selected_code_distance": qre_assumptions.get("selected_code_distance") or metrics.get("selected_code_distance"),
-            "distance_selection": qre_assumptions.get("distance_selection") or metrics.get("distance_selection"),
+            "selected_code_distance": metrics.get("selected_code_distance"),
             "qre_transform": qre_assumptions.get("qre_transform"),
+            "factory_model": "Litinski19Factory" if metrics.get("factories") else None,
+            "num_ts_per_rotation": metrics.get("job_params", {}).get("num_ts_per_rotation"),
         },
         "results": {
             "physical_qubits": metrics.get("physical_qubits"),
@@ -103,19 +107,20 @@ def build_reproducible_run_export(
             "qre_metrics": metrics,
         },
         "limitations": [
-            "Remote operations are unsupported by native QRE and fail rather than being localized or silently priced.",
-            "Network profile metadata is carried for traceability but is not priced in native QRE estimates.",
-            "Factory configuration and PSSPC settings are not separately exposed by the current qdk.qre.Trace estimate path.",
+            "Remote operations fail closed because remote-link resource costs are not implemented.",
+            "Network profile metadata is carried for traceability but is not included unless a supported remote-cost model is implemented.",
+            "The qdk.qre API does not expose rQOPS, so QCE reports rQOPS as unavailable.",
             "For QDK GateBased, separate 1Q, SX, 2Q, and measurement errors are reduced to one aggregate error_rate using max(...).",
         ],
         "reproduction": {
-            "pipeline": "input QASM -> Qiskit/Pandora -> LogicalIR -> qdk.qre.Trace -> LatticeSurgery -> Trace.estimate",
+            "pipeline": "input QASM -> Qiskit/Pandora -> LogicalIR -> active-qubit compaction -> qdk.qre.Trace -> PSSPC -> LatticeSurgery -> Trace.estimate",
             "instructions": [
                 "Use original_qasm and ftarget_configuration as inputs.",
                 "Use the selected compiler and compiler_configuration to recreate the compiled circuit.",
                 "Use serialized LogicalIR and qre_input.logical_ir_to_qre_mapping to recreate the QDK Trace.",
                 "Use estimation_assumptions to instantiate the same QDK physical model and QEC model.",
-                "Run LatticeSurgery().transform(trace), then Trace.estimate(...) with the recorded error budget.",
+                "Apply PSSPC with the recorded rotation-synthesis setting, then LatticeSurgery.",
+                "Enumerate the recorded QEC distances and factory model, call Trace.estimate with the recorded error budget, and apply the recorded selection policy.",
             ],
         },
     }
@@ -185,33 +190,19 @@ def _operations_by_kind(logical_ir: dict[str, Any] | None, *, remote: bool) -> l
 
 
 def _unsupported_operations(metrics: dict[str, Any]) -> list[dict[str, Any]]:
-    qre_trace = metrics.get("native_qre_trace", {})
-    mapped_ids = {
-        operation.get("op_id")
-        for operation in qre_trace.get("mapped_operations", [])
-        if isinstance(operation, dict)
-    }
-    skipped_ids = {
-        operation.get("op_id")
-        for operation in qre_trace.get("skipped_operations", [])
-        if isinstance(operation, dict)
-    }
-    unsupported = []
-    for operation in qre_trace.get("source_operations", []):
-        if operation.get("op_id") not in mapped_ids and operation.get("op_id") not in skipped_ids:
-            unsupported.append(operation)
-    return unsupported
+    # Unsupported operations fail before an export is produced. A successful
+    # run therefore has no silently omitted operations.
+    return []
 
 
 def _angle_parameters(qre_trace: dict[str, Any]) -> list[dict[str, Any]]:
     angles = []
     for operation in qre_trace.get("mapped_operations", []):
-        if operation.get("operation") in {"RX", "RY", "RZ"}:
+        if operation.get("operation") in {"P", "PHASE", "RX", "RXX", "RY", "RYY", "RZ", "RZZ"}:
             angles.append(
                 {
                     "op_id": operation.get("op_id"),
                     "operation": operation.get("operation"),
-                    "logical_ir_parameters": operation.get("parameters", []),
                     "qre_trace_parameters": operation.get("qre_parameters", []),
                 }
             )

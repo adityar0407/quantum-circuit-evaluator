@@ -1,0 +1,6 @@
+# Optional, isolated pyLIQTR research environment.
+#
+# Do not install this file into QCE's runtime environment. pyLIQTR 1.4.2 pins
+# Qualtran 0.4.0, which pins Cirq 1.4; Microsoft QDK 1.29.1 QRE pins Cirq
+# 1.6.1. Keeping the environments separate makes the conflict explicit.
+pyLIQTR==1.4.2

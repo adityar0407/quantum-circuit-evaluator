@@ -8,7 +8,6 @@ import type {
   CompilerBackend,
   EstimationProfiles,
   ResourceCapabilities,
-  ResourceEstimator,
   TargetConfig,
   TargetPreview,
   TranspileResponse,
@@ -264,13 +263,9 @@ function resolveToolViewFromHash(hash: string): ToolView {
 function buildInterpretation({
   runResult,
   physicalCounts,
-  logicalCounts,
-  qreAssumptions,
 }: {
   runResult?: TranspileResponse;
   physicalCounts: Record<string, unknown>;
-  logicalCounts: Record<string, unknown>;
-  qreAssumptions: Record<string, unknown>;
 }) {
   if (!runResult) {
     return {
@@ -282,39 +277,37 @@ function buildInterpretation({
     };
   }
 
-  const breakdown = asRecord(physicalCounts.breakdown);
-  const tCount = asNumber(logicalCounts.tCount, 0);
   const physicalQubits = asNumber(physicalCounts.physicalQubits, 0);
-  const numTFactories = asNumber(breakdown.numTfactories, 0);
+  const factories = Array.isArray(runResult.metrics.factories) ? runResult.metrics.factories : [];
   const compiledDepth = runResult.transpiled.depth;
   const originalDepth = runResult.original.depth;
-  const modality = String(qreAssumptions.ftarget_modality ?? "custom");
+  const qdkVersion = String(runResult.metrics.qdk_version ?? "unknown");
 
   const headline =
     physicalQubits > 0
-      ? `Compiled workload maps to roughly ${formatNumber(physicalQubits)} physical qubits under the current QRE translation.`
-      : "A compiled result exists, but the physical estimate could not be interpreted.";
+      ? `This circuit is estimated to need about ${formatNumber(physicalQubits)} physical qubits.`
+      : "The circuit compiled, but a physical-qubit estimate is unavailable.";
 
-  let bottleneck = "The current result looks width-dominated rather than distillation-dominated.";
-  if (numTFactories > 0 || tCount > 0) {
-    bottleneck = `Magic-state demand is active: ${formatNumber(tCount)} T gates and ${formatNumber(numTFactories)} T factories are shaping the estimate.`;
+  let bottleneck = "Most of the hardware is used to hold and operate on the error-corrected circuit state.";
+  if (factories.length > 0) {
+    bottleneck = `Producing the special quantum states required by this circuit is a significant part of the hardware cost.`;
   } else if (compiledDepth > originalDepth) {
-    bottleneck = `Compilation increased the depth from ${formatNumber(originalDepth)} to ${formatNumber(compiledDepth)}, which suggests routing or decomposition overhead is dominating.`;
+    bottleneck = `Fitting the circuit to this hardware increased its depth from ${formatNumber(originalDepth)} to ${formatNumber(compiledDepth)}.`;
   }
 
   let nextStep = "Compare an alternative topology or modality preset to see whether the compiled depth and physical width move in the same direction.";
-  if (modality === "logical_clifford_t") {
-    nextStep = "Focus next on reducing T-bearing structure or rerouting the circuit, because the logical Clifford+T model is what QRE is currently pricing.";
+  if (factories.length > 0) {
+    nextStep = "Try a circuit version that needs fewer costly rotation operations, then compare the physical-qubit result.";
   } else if (compiledDepth > originalDepth) {
-    nextStep = "Try changing connectivity or gate assumptions first, since routing pressure appears to be adding depth before estimation begins.";
+    nextStep = "Try a hardware layout with better connectivity and compare the compiled depth.";
   }
 
   return {
     headline,
-    summary: `The current run preserved the full compilation flow and then estimated the compiled circuit through Azure QRE using the translated ${modality} assumption set.`,
+    summary: `Microsoft QRE ${qdkVersion} calculated this result using the hardware and error-correction settings you selected.`,
     bottleneck,
     nextStep,
-    assumption: "FTarget is interpreted as a logical architecture profile. Native QRE consumes LogicalIR and estimates through QRE lattice-surgery transforms. Unsupported and remote operations fail explicitly.",
+    assumption: "The error-correction strength, especially code distance, can change both the qubit count and runtime substantially.",
   };
 }
 
@@ -582,7 +575,7 @@ export function App() {
   const [targetConfig, setTargetConfig] = useState<TargetConfig>(defaultTargetConfig);
   const [selectedModality, setSelectedModality] = useState<ModalityKey>(defaultModality);
   const compilerBackend: CompilerBackend = "auto";
-  const [resourceEstimator, setResourceEstimator] = useState<ResourceEstimator>("native_qre");
+  const resourceEstimator = "microsoft_qre" as const;
   const [estimationProfiles, setEstimationProfiles] = useState<EstimationProfiles>(() => cloneEstimationProfiles());
   const [resourceCapabilities, setResourceCapabilities] = useState<ResourceCapabilities>();
   const [architecturePresets, setArchitecturePresets] = useState<ArchitecturePreset[]>([]);
@@ -598,14 +591,10 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const metrics = asRecord(runResult?.metrics);
-  const logicalCounts = asRecord(metrics.logical_counts);
   const physicalCounts = asRecord(metrics.physical_counts);
-  const breakdown = asRecord(physicalCounts.breakdown);
-  const qreAssumptions = asRecord(metrics.qre_assumptions);
+  const qreExecution = asRecord(metrics.qre_execution);
   const routingArtifacts = asRecord(runResult?.artifacts);
   const reproducibleExport = asRecord(routingArtifacts.reproducible_run_export);
-  const reportData = asRecord(metrics.report_data);
-  const translationNotes = asStringArray(qreAssumptions.translation_notes);
   const selectedArchitectureId = String(targetConfig.architecture_preset ?? defaultTargetConfig.architecture_preset ?? "");
   const selectedArchitecture = architecturePresets.find((preset) => preset.id === selectedArchitectureId);
   const architectureMetadata = asRecord(targetConfig.architecture_metadata);
@@ -621,7 +610,7 @@ export function App() {
     !!resourceCapabilities &&
     !architectureIsUnsupported;
   const inferredModality = modalityForPreset(selectedArchitecture);
-  const interpretation = buildInterpretation({ runResult, physicalCounts, logicalCounts, qreAssumptions });
+  const interpretation = buildInterpretation({ runResult, physicalCounts });
 
   useEffect(() => {
     function syncViewFromHash() {
@@ -760,16 +749,24 @@ export function App() {
   }
 
   function updateHardwareModel(value: string) {
-    const defaults = resourceCapabilities?.physical_hardware.verified_builtin_models.find((model) => model.key === value)?.defaults ?? {};
-    setEstimationProfiles((current) => ({
-      ...current,
-      physical_hardware: {
-        ...current.physical_hardware,
-        ...defaults,
-        physical_profile_mode: current.physical_hardware.physical_profile_mode ?? "built_in",
-        qdk_hardware_model: value,
-      },
-    }));
+    const capability = resourceCapabilities?.physical_hardware.verified_builtin_models.find((model) => model.key === value);
+    const defaults = capability?.defaults ?? {};
+    setEstimationProfiles((current) => {
+      const currentQecModel = String(current.qec.qec_model_name ?? "surface_code");
+      const qecIsSupported = capability?.supported_qec_models.includes(currentQecModel) ?? currentQecModel === "surface_code";
+      return {
+        ...current,
+        physical_hardware: {
+          ...current.physical_hardware,
+          ...defaults,
+          physical_profile_mode: current.physical_hardware.physical_profile_mode ?? "built_in",
+          qdk_hardware_model: value,
+        },
+        qec: qecIsSupported
+          ? current.qec
+          : { ...current.qec, qec_scheme: "surface_code", qec_model_name: "surface_code", qec_model_parameters: {} },
+      };
+    });
     setRunResult(undefined);
   }
 
@@ -865,7 +862,6 @@ export function App() {
       setTargetConfig(cloneConfig(defaultTargetConfig));
       setSelectedModality(defaultModality);
     }
-    setResourceEstimator("native_qre");
     setEstimationProfiles(cloneEstimationProfiles());
     setModalitySettings(cloneModalitySettings(defaultModality));
     setCircuitSummary(undefined);
@@ -972,13 +968,12 @@ export function App() {
             modalitySettings={modalitySettings}
             targetConfig={targetConfig}
             targetPreview={targetPreview}
+            circuitQubitCount={circuitSummary?.num_qubits}
             showAdvancedArchitecture={showAdvancedArchitecture}
-            resourceEstimator={resourceEstimator}
             architectureIsUnsupported={architectureIsUnsupported}
             architectureLimitations={architectureLimitations}
             status={status}
             onApplyArchitecturePreset={applyArchitecturePreset}
-            onSetResourceEstimator={setResourceEstimator}
             onToggleAdvanced={() => setShowAdvancedArchitecture((current) => !current)}
             onHandlePreview={handlePreview}
             onRun={handleRun}
@@ -1011,18 +1006,7 @@ export function App() {
           <ResultsStage
             runResult={runResult}
             metrics={metrics}
-            logicalCounts={logicalCounts}
-            physicalCounts={physicalCounts}
-            breakdown={breakdown}
-            qreAssumptions={qreAssumptions}
-            routingArtifacts={routingArtifacts}
-            reportData={reportData}
-            translationNotes={translationNotes}
-            selectedArchitectureName={selectedArchitecture?.display_name}
-            selectedArchitectureId={selectedArchitectureId}
-            architectureSupportStatus={architectureSupportStatus}
-            architectureReferences={architectureReferences}
-            architectureLimitations={architectureLimitations}
+            qreExecution={qreExecution}
             reproducibleExport={reproducibleExport}
             interpretation={interpretation}
             status={status}

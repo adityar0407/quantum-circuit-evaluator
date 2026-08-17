@@ -31,6 +31,33 @@ class TestArchitecturePresets(unittest.TestCase):
         blocks = {node["block"] for node in payload["nodes"]}
         self.assertGreater(len(blocks), 1)
 
+    def test_tiled_preview_makes_dimension_multiplication_explicit(self) -> None:
+        payload = preview_target(
+            {
+                "topology": {
+                    "type": "tiled_k_nearest",
+                    "n_blocks_row": 1,
+                    "n_blocks_col": 1,
+                    "n": 5,
+                    "m": 5,
+                    "k_intra": 5,
+                    "k_inter": 1,
+                    "connector_local": 1,
+                },
+                "profile": {
+                    "sq_gates": {"HGate": {}, "RZGate": {}},
+                    "two_q_gates": {"CXGate": {}},
+                    "inter_device_gates": {},
+                },
+            }
+        )
+
+        self.assertEqual(payload["total_qubits"], 25)
+        self.assertEqual(payload["qubits_per_block"], 25)
+        self.assertIn("= 25 qubits", payload["qubit_count_formula"])
+        self.assertEqual(payload["k_intra"], 5)
+        self.assertIn("Manhattan distance", payload["k_intra_semantics"])
+
     def test_neutral_atom_reconfigurable_is_marked_approximate(self) -> None:
         preset = get_architecture_preset("neutral_atom_reconfigurable")
 

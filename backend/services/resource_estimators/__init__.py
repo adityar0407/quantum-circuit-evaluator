@@ -14,25 +14,7 @@ def get_resource_estimator(key: str) -> ResourceEstimator:
 
 
 def _build_estimators() -> dict[str, ResourceEstimator]:
-    estimators: dict[str, ResourceEstimator] = {}
+    from backend.services.resource_estimators.microsoft_qre import MicrosoftQreEstimator
 
-    try:
-        from backend.services.resource_estimators.native_qre import NativeQreEstimator
-
-        estimators[NativeQreEstimator.key] = NativeQreEstimator()
-    except ModuleNotFoundError:
-        pass
-
-    try:
-        from backend.services.resource_estimators.qiskit_compatibility import QiskitCompatibilityQreEstimator
-
-        estimators[QiskitCompatibilityQreEstimator.key] = QiskitCompatibilityQreEstimator()
-    except ModuleNotFoundError:
-        pass
-
-    if not estimators:
-        raise ResourceEstimatorError(
-            "No resource estimators are available because the QDK dependencies are not installed in this environment."
-        )
-
-    return estimators
+    estimator = MicrosoftQreEstimator()
+    return {estimator.key: estimator}

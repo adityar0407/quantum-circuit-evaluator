@@ -54,7 +54,7 @@ export function transpileCircuit(
   qasm: string,
   targetConfig: TargetConfig,
   compilerBackend: CompilerBackend = "auto",
-  resourceEstimator: ResourceEstimator = "native_qre",
+  resourceEstimator: ResourceEstimator = "microsoft_qre",
   estimationProfiles?: EstimationProfiles,
 ): Promise<TranspileResponse> {
   return postJson<TranspileResponse>("/runs/compile", {

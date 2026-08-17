@@ -66,6 +66,12 @@ def preview_target(config: dict[str, Any]) -> dict:
         "total_qubits": topology["total_qubits"],
         "total_edges": topology["total_edges"],
         "n_block": topology["n_block"],
+        "n_blocks_row": topology["n_blocks_row"],
+        "n_blocks_col": topology["n_blocks_col"],
+        "qubits_per_block": topology["qubits_per_block"],
+        "qubit_count_formula": topology["qubit_count_formula"],
+        "k_intra": topology["k_intra"],
+        "k_intra_semantics": topology["k_intra_semantics"],
         "operation_names": topology["operation_names"],
         "nodes": topology["nodes"],
         "edges": topology["edges"],
@@ -75,6 +81,10 @@ def preview_target(config: dict[str, Any]) -> dict:
 def export_target_topology(target: FTarget) -> dict[str, Any]:
     positions = _node_positions(target)
     payload = build_pandora_topology_payload(target)
+    is_tiled = target.type == "tiled_k_nearest"
+    block_rows = int(getattr(target, "n_blocks_row", 1))
+    block_columns = int(getattr(target, "n_blocks_col", 1))
+    qubits_per_block = int(target.n_block)
 
     return {
         "architecture_id": payload["architecture_id"],
@@ -83,8 +93,21 @@ def export_target_topology(target: FTarget) -> dict[str, Any]:
         "number_of_qubits": payload["number_of_qubits"],
         "total_edges": len(payload["allowed_coupling_edges"]),
         "n_block": payload["n_block"],
-        "n_blocks_row": payload["n_blocks_row"],
-        "n_blocks_col": payload["n_blocks_col"],
+        "n_blocks_row": block_rows,
+        "n_blocks_col": block_columns,
+        "qubits_per_block": qubits_per_block,
+        "qubit_count_formula": (
+            f"{block_rows} block rows × {block_columns} block columns × "
+            f"{int(target.n)} qubit rows × {int(target.m)} qubit columns = {int(target.total_qubits)} qubits"
+            if is_tiled
+            else f"Coupling map contains {int(target.total_qubits)} qubits"
+        ),
+        "k_intra": int(target.k_intra) if is_tiled else None,
+        "k_intra_semantics": (
+            "Maximum Manhattan distance |row difference| + |column difference| inside each tile; not a neighbor count."
+            if is_tiled
+            else None
+        ),
         "operation_names": payload["native_gate_set"],
         "native_gate_set": payload["native_gate_set"],
         "allowed_coupling_edges": payload["allowed_coupling_edges"],

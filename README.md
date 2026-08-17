@@ -11,7 +11,7 @@ QCE is designed to make the full evaluation path inspectable:
 5. Run a selected resource estimator.
 6. Inspect results and export the complete run record.
 
-The application uses a React/Vite frontend and a Python/FastAPI backend. Qiskit is the common circuit representation between intake, compiler, target-configuration, Logical IR, and resource-estimation stages.
+The application uses a React/Vite frontend and a Python/FastAPI backend. Qiskit is the common circuit representation for intake and compilation; Logical IR is the boundary sent to Microsoft QRE.
 
 ## Quick Start
 
@@ -22,10 +22,11 @@ git clone https://github.com/adityar0407/quantum-circuit-evaluator.git
 cd quantum-circuit-evaluator
 ```
 
-Create and activate a Python virtual environment:
+Create and activate a Python 3.11 (or newer) virtual environment. Python 3.10
+cannot satisfy the pinned Microsoft QDK QRE dependencies:
 
 ```bash
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
 ```
 
@@ -123,6 +124,12 @@ An FTarget configuration includes:
 - Two-qubit operations with logical weights and routing preferences.
 - Optional inter-device operations for modular or networked architectures.
 
+For `tiled_k_nearest`, `n` and `m` are the row and column counts inside each
+block. The target width is `n_blocks_row × n_blocks_col × n × m`; therefore
+`n=5, m=5` creates 25 qubits, not five. `k_intra` is a Manhattan-distance
+radius inside a block, not a request for complete connectivity. The architecture
+screen and target-preview API expose this multiplication before compilation.
+
 Compiler weights influence compilation decisions. They are not physical gate times or physical error rates. For example, increasing an `SX` compiler weight discourages `SX` during compilation, but estimator support and pricing are controlled separately by the resource-estimation profile.
 
 ## Compiler Backends
@@ -163,17 +170,16 @@ The Logical IR preserves the compiler output. Estimator-specific lowering happen
 
 ## Resource Estimation
 
-QCE includes a native QRE path that consumes the Logical IR and selected estimation profiles.
+QCE has one production estimator: `microsoft_qre`. It converts the compiled
+Logical IR to a real `qdk.qre.Trace`, applies QDK's `PSSPC` and
+`LatticeSurgery` transforms, and calls `Trace.estimate` with QDK physical,
+QEC, and magic-state factory models. The old handwritten estimator and the
+deprecated `qdk.qiskit` compatibility wrapper are not selectable.
 
-The native estimator returns the fields used by the Results page, including:
-
-- `physical_qubits`
-- `runtime`
-- `rqops`
-- `logical_counts`
-- `physical_counts`
-
-The estimator can lower compiler operations into an estimator-supported basis. For example, each local `SWAP` is priced as three `CX` operations:
+The estimator removes circuit wires unused by every compiled operation from
+the QRE input only. It exports the exact original-to-compact qubit mapping, so
+the compiler output remains unchanged and the estimate is auditable. For
+example, each local `SWAP` is translated to three `CX` operations:
 
 ```text
 SWAP(a, b)
@@ -183,15 +189,13 @@ CX(b, a)
 CX(a, b)
 ```
 
-`SX` pricing is configurable through:
+Unsupported operations and remote-link operations fail closed. Missing QDK
+also fails closed: QCE never substitutes handwritten numbers while reporting
+a Microsoft estimator identity. Every successful result and export records the
+QDK package version, API, execution status, and `fallback_used: false`.
 
-- `sx_gate_time`
-- `sx_gate_error_rate`
-
-If those fields are omitted, QCE falls back to:
-
-- `one_qubit_gate_time`
-- `one_qubit_gate_error_rate`
+The current `qdk.qre` API does not return rQOPS, so QCE reports that field as
+unavailable instead of reconstructing or fabricating it.
 
 ## Estimation Profiles
 
@@ -202,13 +206,15 @@ Physical hardware fields include:
 - One-qubit error rate.
 - Two-qubit error rate.
 - Measurement error rate.
-- Idle error rate.
 - One-qubit gate time.
 - Two-qubit gate time.
 - SX gate time.
 - SX error rate.
 - Measurement time.
-- Cycle time.
+
+Only values consumed by the selected QDK hardware model are shown in the
+frontend. Model-specific QEC parameters, including a fixed code distance when
+requested, are passed to QDK and exported.
 
 QEC fields include:
 
@@ -218,7 +224,9 @@ QEC fields include:
 - QEC model name.
 - Model-specific parameters.
 
-Network fields can represent modular topology and remote-link assumptions when those are relevant to the selected architecture.
+Network fields record modular topology and remote-link assumptions. Because
+remote-link resource costing is not implemented, a compiled run containing a
+remote operation is rejected rather than returned with incomplete totals.
 
 ## Reproducible Run Export
 
@@ -235,7 +243,9 @@ Each run can export a JSON record containing:
 - Logical IR.
 - Estimation profiles.
 - Estimator output.
-- Warnings and fallback reasons.
+- QDK execution identity and version.
+- Active-qubit compaction mapping.
+- Warnings and explicit failure limitations.
 
 The goal is to provide not just final numbers, but also the assumptions and transformations that produced them.
 
@@ -244,7 +254,7 @@ The goal is to provide not just final numbers, but also the assumptions and tran
 Run the backend test suite:
 
 ```bash
-python3 -m pytest -q backend/tests
+python3.11 -m pytest -q backend/tests
 ```
 
 Build the frontend:
@@ -266,4 +276,5 @@ curl http://127.0.0.1:8000/api/capabilities/resource-estimation
 - QCE is local-first. The frontend calls the local FastAPI backend.
 - The backend source of truth is under `backend/`.
 - Pandora is treated as a compiler backend; FTarget remains the architecture/topology model.
-- Resource-estimation assumptions are explicit and exported with each run.
+- Microsoft QRE is mandatory for resource estimates; there is no heuristic fallback.
+- Resource-estimation assumptions and exact execution status are exported with each run.

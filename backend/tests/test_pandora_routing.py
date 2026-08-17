@@ -231,8 +231,9 @@ class _StubEstimator:
     def estimate(self, compilation: CompilationResult) -> dict:
         return {
             "compiled_gate_count": compilation.compiled_circuit.size(),
-            "native_qre_trace": {"mapped_operations": [], "skipped_operations": [], "source_operations": []},
+            "qre_trace": {"mapped_operations": [], "skipped_operations": []},
             "qre_assumptions": {},
+            "qre_execution": {"status": "stubbed", "fallback_used": False},
         }
 
 
@@ -245,21 +246,24 @@ class _FailingCompiler:
 
 
 class TestPandoraRouting(unittest.TestCase):
-    def test_small_supported_ftarget_defaults_to_pandora(self) -> None:
+    @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
+    def test_small_supported_ftarget_defaults_to_pandora(self, _availability) -> None:
         selected, artifacts = select_compiler_backend(SMALL_QASM, TARGET_CONFIG, "auto")
 
         self.assertEqual(selected, "pandora")
         self.assertEqual(artifacts["selected_compiler"], "pandora")
-        self.assertEqual(artifacts["selected_reason"], "pandora_supported_ftarget_topology")
+        self.assertEqual(artifacts["selected_reason"], "pandora_full_service_ready")
 
-    def test_large_gate_count_defaults_to_pandora(self) -> None:
+    @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
+    def test_large_gate_count_defaults_to_pandora(self, _availability) -> None:
         selected, artifacts = select_compiler_backend(large_gate_qasm(), TARGET_CONFIG, "auto")
 
         self.assertEqual(selected, "pandora")
         self.assertEqual(artifacts["selected_compiler"], "pandora")
         self.assertEqual(artifacts["routing_input"]["gate_count"], PANDORA_GATE_THRESHOLD)
 
-    def test_large_qubit_count_defaults_to_pandora(self) -> None:
+    @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
+    def test_large_qubit_count_defaults_to_pandora(self, _availability) -> None:
         selected, artifacts = select_compiler_backend(large_qubit_qasm(), TARGET_CONFIG, "auto")
 
         self.assertEqual(selected, "pandora")
@@ -271,6 +275,14 @@ class TestPandoraRouting(unittest.TestCase):
 
         self.assertEqual(selected, "qiskit_ftarget")
         self.assertEqual(artifacts, {"routing_mode": "manual"})
+
+    @patch.object(PandoraCompiler, "is_fully_available", return_value=False)
+    def test_auto_uses_qiskit_when_pandora_database_is_offline(self, _availability) -> None:
+        selected, artifacts = select_compiler_backend(SMALL_QASM, TARGET_CONFIG, "auto")
+
+        self.assertEqual(selected, "qiskit_ftarget")
+        self.assertEqual(artifacts["selected_compiler"], "qiskit_ftarget")
+        self.assertEqual(artifacts["selected_reason"], "pandora_database_unavailable")
 
     def test_unsupported_ftarget_topology_falls_back_to_qiskit(self) -> None:
         custom_target = {
@@ -284,7 +296,8 @@ class TestPandoraRouting(unittest.TestCase):
         self.assertEqual(artifacts["selected_reason"], "pandora_topology_unsupported")
         self.assertFalse(artifacts["routing_input"]["pandora_candidate"])
 
-    def test_compile_qasm_uses_pandora_for_large_circuits(self) -> None:
+    @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
+    def test_compile_qasm_uses_pandora_for_large_circuits(self, _availability) -> None:
         compiler = _StubCompiler("pandora")
         estimator = _StubEstimator()
 
@@ -294,7 +307,7 @@ class TestPandoraRouting(unittest.TestCase):
                     large_gate_qasm(),
                     target_config=TARGET_CONFIG,
                     compiler_backend="auto",
-                    resource_estimator="native_qre",
+                    resource_estimator="microsoft_qre",
                 )
 
         self.assertEqual(result["compiler"], "pandora")
@@ -303,7 +316,8 @@ class TestPandoraRouting(unittest.TestCase):
         self.assertEqual(result["metrics"]["compiled_gate_count"], PANDORA_GATE_THRESHOLD)
         compiler_lookup.assert_called_once_with("pandora")
 
-    def test_compile_qasm_falls_back_to_qiskit_when_pandora_attempt_fails(self) -> None:
+    @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
+    def test_compile_qasm_falls_back_to_qiskit_when_pandora_attempt_fails(self, _availability) -> None:
         estimator = _StubEstimator()
 
         with patch(
@@ -315,7 +329,7 @@ class TestPandoraRouting(unittest.TestCase):
                     SMALL_QASM,
                     target_config=TARGET_CONFIG,
                     compiler_backend="auto",
-                    resource_estimator="native_qre",
+                    resource_estimator="microsoft_qre",
                 )
 
         self.assertEqual(result["compiler"], "qiskit_ftarget")
@@ -497,7 +511,7 @@ cx q[0],q[3];
             CONTROLLED_PHASE_QASM,
             target_config=resolve_architecture_config("square_grid_surface_code"),
             compiler_backend="qiskit_ftarget",
-            resource_estimator="native_qre",
+            resource_estimator="microsoft_qre",
         )
 
         self.assertEqual(result["compiler"], "qiskit_ftarget")
@@ -569,7 +583,7 @@ cx q[0],q[3];
                                 REMOTE_CX_QASM,
                                 target_config=LINEAR_TARGET_CONFIG,
                                 compiler_backend="pandora",
-                                resource_estimator="native_qre",
+                                resource_estimator="microsoft_qre",
                             )
 
         logical_ir = result["artifacts"]["logical_ir"]
@@ -592,11 +606,11 @@ cx q[0],q[3];
             qasm=SMALL_QASM,
             target_config=TARGET_CONFIG,
             requested_compiler_backend="pandora",
-            requested_resource_estimator="native_qre",
+            requested_resource_estimator="microsoft_qre",
             estimation_profiles=None,
             compilation=compilation,
             resource_estimator_key="stub_estimator",
-            metrics={"native_qre_trace": {"mapped_operations": [], "skipped_operations": [], "source_operations": []}, "qre_assumptions": {}},
+            metrics={"qre_trace": {"mapped_operations": [], "skipped_operations": []}, "qre_assumptions": {}, "qre_execution": {"status": "stubbed"}},
             routing_artifacts={},
         )
 

@@ -161,6 +161,10 @@ class PandoraCompiler:
         except OSError:
             return False
 
+    def is_fully_available(self) -> bool:
+        """Return whether Pandora's package and database-backed optimizer are ready."""
+        return self.python_path.exists() and self._database_is_available()
+
     @staticmethod
     def _load_runner_json(stdout: str) -> dict[str, Any]:
         start = stdout.find("{")

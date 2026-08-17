@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from typing import Literal
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -46,6 +47,12 @@ class TargetPreviewResponse(BaseModel):
     total_qubits: int
     total_edges: int
     n_block: int
+    n_blocks_row: Optional[int] = None
+    n_blocks_col: Optional[int] = None
+    qubits_per_block: Optional[int] = None
+    qubit_count_formula: Optional[str] = None
+    k_intra: Optional[int] = None
+    k_intra_semantics: Optional[str] = None
     operation_names: list[str]
     nodes: list[GraphNode]
     edges: list[GraphEdge]
@@ -55,13 +62,13 @@ class TranspileRequest(BaseModel):
     qasm: str = Field(..., min_length=1)
     target_config: dict[str, Any]
     compiler_backend: str = "auto"
-    resource_estimator: str = "native_qre"
+    resource_estimator: Literal["microsoft_qre", "auto"] = "microsoft_qre"
     estimation_profiles: Optional[dict[str, Any]] = None
 
 
 class TranspileResponse(BaseModel):
     compiler: str = "auto"
-    resource_estimator: str = "native_qre"
+    resource_estimator: Literal["microsoft_qre"] = "microsoft_qre"
     original: CircuitSummaryResponse
     transpiled: CircuitSummaryResponse
     compiled: Optional[CircuitSummaryResponse] = None

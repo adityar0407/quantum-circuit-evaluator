@@ -1,7 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import type { ResourceCapabilities } from "../../api/types";
 import type { QecModelKey } from "../../state/defaults";
-import { qecModelDefaultParameters, qecModelOptions, qecModelParameterFields } from "../../state/defaults";
+import { qecModelOptions, qecModelParameterFields } from "../../state/defaults";
 import { PanelCard, SectionLabel } from "./ToolPrimitives";
 
 function AssumptionField({
@@ -77,7 +77,6 @@ const visibleHardwareValueKeys = [
   "one_qubit_gate_time",
   "two_qubit_gate_time",
   "measurement_time",
-  "cycle_time",
 ];
 
 function formatHardwareValue(key: string, value: unknown): string {
@@ -140,13 +139,15 @@ export function EstimationStage({
   const physicalProfileMode = String(physicalProfile.physical_profile_mode ?? "built_in");
   const selectedHardwareModel = String(physicalProfile.qdk_hardware_model ?? "gate_based");
   const verifiedHardwareModels = resourceCapabilities?.physical_hardware.verified_builtin_models ?? [];
+  const estimatorCapability = resourceCapabilities?.estimator;
   const selectedHardwareCapability = verifiedHardwareModels.find((model) => model.key === selectedHardwareModel);
   const customPhysicalFields = resourceCapabilities?.physical_hardware.custom_profile_fields ?? [];
   const qecModelSource = String(qecProfile.qec_model_source ?? "azure_builtin");
   const selectedQecModel = String(qecProfile.qec_model_name ?? "surface_code") as QecModelKey;
+  const supportedQecModels = selectedHardwareCapability?.supported_qec_models ?? resourceCapabilities?.qec_models ?? ["surface_code"];
+  const availableQecOptions = qecModelOptions.filter((model) => supportedQecModels.includes(model.key));
   const qecModelParameters = asRecord(qecProfile.qec_model_parameters);
   const selectedQecParameterFields = qecModelParameterFields[selectedQecModel] ?? qecModelParameterFields.surface_code;
-  const selectedQecDefaultParameters = qecModelDefaultParameters[selectedQecModel] ?? qecModelDefaultParameters.surface_code;
   const selectedQecModelDescription =
     qecModelOptions.find((model) => model.key === selectedQecModel)?.description ?? "Uses the selected error-correction model.";
   const recommendedHardwareValues = Object.entries(selectedHardwareCapability?.defaults ?? physicalProfile)
@@ -167,6 +168,19 @@ export function EstimationStage({
           </button>
         </div>
       </div>
+
+      {estimatorCapability ? (
+        estimatorCapability.available ? (
+          <div className="estimator-status" title={estimatorCapability.api}>
+            <strong>Microsoft QRE ready</strong>
+            <span>QDK {estimatorCapability.package_version ?? "version unknown"} · direct execution · no fallback</span>
+          </div>
+        ) : (
+          <div className="warning-block" role="alert">
+            <strong>Resource estimation is unavailable.</strong> {estimatorCapability.unavailable_reason}
+          </div>
+        )
+      ) : null}
 
       <div className="tool-grid tool-grid-estimation">
         <div className="stack-column">
@@ -189,28 +203,13 @@ export function EstimationStage({
                     </option>
                   ))}
                 </select>
-                <small className="field-hint">Choose whether the calculation should include neutral-atom movement costs.</small>
+                <small className="field-hint">Choose the Microsoft QRE physical gate, error, and timing model.</small>
               </label>
             </div>
 
             {physicalProfileMode === "custom" ? (
               <div className="form-grid">
                 {customPhysicalFields.map((field) =>
-                  field.key === "physical_modality" ? (
-                    <label className="field" key={field.key}>
-                      <span>{friendlyPhysicalFieldLabel(field.key)}</span>
-                      <select
-                        value={String(physicalProfile.physical_modality ?? "gate_based")}
-                        onChange={(event) => onUpdateProfileSection("physical_hardware", "physical_modality", event.target.value)}
-                      >
-                        <option value="gate_based">General gate-based hardware</option>
-                        <option value="neutral_atom">Neutral-atom hardware</option>
-                        <option value="superconducting">Superconducting hardware</option>
-                        <option value="trapped_ion">Trapped-ion hardware</option>
-                      </select>
-                      <small className="field-hint">This identifies the hardware represented by your custom values.</small>
-                    </label>
-                  ) : (
                     <AssumptionField
                       key={field.key}
                       label={`${friendlyPhysicalFieldLabel(field.key)}${field.unit ? ` (${field.unit})` : ""}`}
@@ -219,7 +218,6 @@ export function EstimationStage({
                       min={field.type === "probability" || field.type === "duration" ? "0" : undefined}
                       onChange={(value) => onUpdateProfileSection("physical_hardware", field.key, value)}
                     />
-                  ),
                 )}
               </div>
             ) : (
@@ -257,7 +255,7 @@ export function EstimationStage({
               <label className="field">
                 <span>Error-correction model</span>
                 <select value={selectedQecModel} onChange={(event) => onUpdateQecModelName(event.target.value as QecModelKey)}>
-                  {qecModelOptions.map((model) => (
+                  {availableQecOptions.map((model) => (
                     <option key={model.key} value={model.key}>
                       {model.label}
                     </option>
@@ -299,14 +297,11 @@ export function EstimationStage({
                 )}
               </div>
             ) : (
-              <div className="qec-parameter-grid">
-                {selectedQecParameterFields.map((field) => (
-                  <div className="qec-parameter" key={field.key}>
-                    <span>{field.label}</span>
-                    <strong>{formatNumber(selectedQecDefaultParameters[field.key])}</strong>
-                    {field.help ? <small>{field.help}</small> : null}
-                  </div>
-                ))}
+              <div className="estimation-note">
+                <strong>QDK chooses the protection level.</strong>
+                <p>
+                  QCE tests the supported code distances and keeps the smallest result that meets your target failure probability. No advanced model values are overridden.
+                </p>
               </div>
             )}
           </PanelCard>
@@ -322,11 +317,18 @@ export function EstimationStage({
                   <option value="distributed">Distributed devices</option>
                   <option value="modular">Modular device</option>
                 </select>
-                <small className="field-hint">Use single device unless you want to include remote or inter-module operation assumptions.</small>
+                <small className="field-hint">This records whether the run represents one device or a multi-device system.</small>
               </label>
-              <AssumptionField label="Remote operation time (seconds)" help="Time assigned to an operation that crosses devices or modules." value={networkProfile.remote_gate_time} min="0" onChange={(value) => onUpdateProfileSection("network", "remote_gate_time", value)} />
-              <AssumptionField label="Remote operation error rate" help="Error probability assigned to an operation that crosses devices or modules." value={networkProfile.remote_gate_error} min="0" onChange={(value) => onUpdateProfileSection("network", "remote_gate_error", value)} />
-              <AssumptionField label="Remote link capacity" help="How many remote links can be active at the same time." value={networkProfile.link_capacity} min="0" step="1" onChange={(value) => onUpdateProfileSection("network", "link_capacity", value)} />
+              {String(networkProfile.topology ?? "none") === "none" ? (
+                <div className="estimation-note compact">
+                  <strong>Single-device estimate</strong>
+                  <p>No remote-link cost is included.</p>
+                </div>
+              ) : (
+                <div className="warning-block" role="alert">
+                  <strong>Remote-link costing is not implemented.</strong> If the compiled circuit uses a remote link, estimation stops instead of returning incomplete totals.
+                </div>
+              )}
             </div>
           </PanelCard>
         </div>

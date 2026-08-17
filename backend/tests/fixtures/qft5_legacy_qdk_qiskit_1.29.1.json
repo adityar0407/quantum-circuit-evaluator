@@ -1,0 +1,23 @@
+{
+  "fixture_status": "reference_only_deprecated_interface",
+  "qdk_version": "1.29.1",
+  "api": "qdk.qiskit.estimate",
+  "circuit": "qft5_h_rz_cx.qasm",
+  "target": "five-node directed complete coupling map",
+  "physical_profile": {
+    "one_qubit_gate_error_rate": 0.001,
+    "two_qubit_gate_error_rate": 0.001,
+    "measurement_error_rate": 0.001,
+    "idle_error_rate": 0.00001,
+    "one_qubit_gate_time_ns": 50,
+    "two_qubit_gate_time_ns": 50,
+    "measurement_time_ns": 100
+  },
+  "qec_scheme": "surface_code",
+  "error_budget": 0.001,
+  "physical_qubits": 197956,
+  "runtime_ns": 682000,
+  "rqops": 4090910,
+  "algorithmic_logical_qubits": 18,
+  "t_factories": 20
+}

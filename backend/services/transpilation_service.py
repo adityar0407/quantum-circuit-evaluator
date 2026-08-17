@@ -20,7 +20,7 @@ from backend.services.target_service import export_target_topology
 
 PANDORA_GATE_THRESHOLD = 1_000
 PANDORA_QUBIT_THRESHOLD = 50
-DEFAULT_RESOURCE_ESTIMATOR = "native_qre"
+DEFAULT_RESOURCE_ESTIMATOR = "microsoft_qre"
 
 
 class TranspilationError(RuntimeError):
@@ -40,24 +40,26 @@ def select_compiler_backend(
     topology = export_target_topology(target)
     pandora = PandoraCompiler()
     pandora_candidate = (
-        pandora.python_path.exists()
+        pandora.is_fully_available()
         and topology["topology_type"] in pandora.supported_topologies
     )
 
     if pandora_candidate:
         selected = "pandora"
-        selection_reason = "pandora_supported_ftarget_topology"
+        selection_reason = "pandora_full_service_ready"
     else:
         selected = "qiskit_ftarget"
         if not pandora.python_path.exists():
             selection_reason = "pandora_environment_unavailable"
-        else:
+        elif topology["topology_type"] not in pandora.supported_topologies:
             selection_reason = "pandora_topology_unsupported"
+        else:
+            selection_reason = "pandora_database_unavailable"
 
     return selected, {
         "routing_mode": "auto",
         "routing_policy": {
-            "auto_strategy": "ftarget_topology_first",
+            "auto_strategy": "reliable_full_service_first",
             "pandora_gate_threshold": PANDORA_GATE_THRESHOLD,
             "pandora_qubit_threshold": PANDORA_QUBIT_THRESHOLD,
             "pandora_supported_topologies": sorted(pandora.supported_topologies),

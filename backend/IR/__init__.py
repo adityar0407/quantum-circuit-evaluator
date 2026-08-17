@@ -7,4 +7,3 @@ from backend.IR.qasm import ingest_qasm_file
 from backend.IR.qasm import ingest_qasm_string
 from backend.IR.qasm import load_qasm_circuit
 from backend.IR.qasm import validate_qasm
-from backend.IR.qiskit_adapter import logical_ir_to_qiskit_circuit

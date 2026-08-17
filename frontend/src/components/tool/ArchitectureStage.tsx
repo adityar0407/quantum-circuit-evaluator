@@ -1,5 +1,5 @@
 import { ArrowRight, RefreshCw, Settings2 } from "lucide-react";
-import type { ArchitecturePreset, ResourceEstimator, TargetConfig, TargetPreview } from "../../api/types";
+import type { ArchitecturePreset, TargetConfig, TargetPreview } from "../../api/types";
 import type { ModalityKey, ModalitySettings } from "../../state/defaults";
 import { modalityPresets } from "../../state/defaults";
 import { PanelCard, SectionLabel, SurfaceMetric } from "./ToolPrimitives";
@@ -244,13 +244,12 @@ export function ArchitectureStage(props: {
   modalitySettings: ModalitySettings;
   targetConfig: TargetConfig;
   targetPreview?: TargetPreview;
+  circuitQubitCount?: number;
   showAdvancedArchitecture: boolean;
-  resourceEstimator: ResourceEstimator;
   architectureIsUnsupported: boolean;
   architectureLimitations: string[];
   status: "idle" | "loading" | "ready" | "error";
   onApplyArchitecturePreset: (value: string) => void;
-  onSetResourceEstimator: (value: ResourceEstimator) => void;
   onToggleAdvanced: () => void;
   onHandlePreview: () => void;
   onRun: () => void;
@@ -270,13 +269,12 @@ export function ArchitectureStage(props: {
     modalitySettings,
     targetConfig,
     targetPreview,
+    circuitQubitCount,
     showAdvancedArchitecture,
-    resourceEstimator,
     architectureIsUnsupported,
     architectureLimitations,
     status,
     onApplyArchitecturePreset,
-    onSetResourceEstimator,
     onToggleAdvanced,
     onHandlePreview,
     onRun,
@@ -287,8 +285,14 @@ export function ArchitectureStage(props: {
     referenceUrl,
     formatReferenceLabel,
   } = props;
-
   const topology = targetConfig.topology;
+  const tileRows = asNumber(topology.n_blocks_row, 1);
+  const tileColumns = asNumber(topology.n_blocks_col, 1);
+  const qubitRows = asNumber(topology.n, 1);
+  const qubitColumns = asNumber(topology.m, 1);
+  const derivedTiledQubitCount = tileRows * tileColumns * qubitRows * qubitColumns;
+  const targetQubitCount = targetPreview?.total_qubits ?? (topology.type === "tiled_k_nearest" ? derivedTiledQubitCount : undefined);
+
   return (
     <section id="architecture" className="workspace-section">
       <div className="section-header">
@@ -347,15 +351,6 @@ export function ArchitectureStage(props: {
                 <span>Compiler basis</span>
                 <strong title={modalityPresets[inferredModality].label}>{modalityPresets[inferredModality].label}</strong>
               </div>
-              <label className="field field-span-full">
-                <span>Estimation route</span>
-                <div className="field-select-shell">
-                  <select value={resourceEstimator} onChange={(event) => onSetResourceEstimator(event.target.value as ResourceEstimator)}>
-                    <option value="native_qre">Fault-tolerant estimate</option>
-                    <option value="qiskit_compatibility">Compatibility estimate</option>
-                  </select>
-                </div>
-              </label>
             </div>
 
             {selectedArchitecture ? (
@@ -423,6 +418,13 @@ export function ArchitectureStage(props: {
                       </>
                     )}
                   </div>
+                  {topology.type === "tiled_k_nearest" ? (
+                    <div className="topology-definition" aria-label="Derived tile layout">
+                      <div><span>Qubits in each tile</span><strong>{qubitRows} × {qubitColumns} = {qubitRows * qubitColumns}</strong></div>
+                      <div><span>Total target qubits</span><strong>{tileRows} × {tileColumns} × {qubitRows * qubitColumns} = {derivedTiledQubitCount}</strong></div>
+                      <p><strong>Neighbor reach</strong> is Manhattan distance on the tile grid. A value of {asNumber(topology.k_intra, 1)} does not guarantee exactly that many neighbors per qubit.</p>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -452,11 +454,19 @@ export function ArchitectureStage(props: {
             className="topology-preview-card"
           >
             <div className="summary-strip architecture-preview-strip">
-              <SurfaceMetric label="Qubits" value={targetPreview?.total_qubits ?? "-"} />
-              <SurfaceMetric label="Edges" value={targetPreview?.total_edges ?? "-"} />
-              <SurfaceMetric label="Gate family" value={modalityPresets[selectedModality].label} />
-              <SurfaceMetric label="Native gates" value={targetPreview?.operation_names.length ?? "-"} />
+              <SurfaceMetric label="Circuit qubits" value={circuitQubitCount ?? "-"} />
+              <SurfaceMetric label="Target qubits" value={targetQubitCount ?? "-"} />
+              <SurfaceMetric label="Connections" value={targetPreview?.total_edges ?? "-"} />
+              <SurfaceMetric label="Available operations" value={targetPreview?.operation_names.length ?? "-"} />
             </div>
+            {circuitQubitCount !== undefined && targetQubitCount !== undefined && circuitQubitCount !== targetQubitCount ? (
+              <div className="inline-note topology-width-note">
+                <p>
+                  This target has {targetQubitCount} qubits while the circuit starts with {circuitQubitCount}. The full target is used for routing;
+                  Microsoft QRE receives only qubits touched by compiled operations, with the mapping recorded in the run export.
+                </p>
+              </div>
+            ) : null}
             <TargetGraph preview={targetPreview} />
             <div className="subsection-block">
               <h4>Supported interactions</h4>

@@ -41,6 +41,17 @@ export type EstimationProfiles = {
 };
 
 export type ResourceCapabilities = {
+  estimator: {
+    key: "microsoft_qre" | string;
+    label: string;
+    provider: string;
+    package: string;
+    package_version: string | null;
+    api: string;
+    available: boolean;
+    unavailable_reason: string | null;
+    fallback_available: boolean;
+  };
   physical_hardware: {
     profile_modes: string[];
     verified_builtin_models: Array<{
@@ -73,6 +84,10 @@ export type TargetPreview = {
   n_block: number;
   n_blocks_row?: number;
   n_blocks_col?: number;
+  qubits_per_block?: number;
+  qubit_count_formula?: string;
+  k_intra?: number;
+  k_intra_semantics?: string;
   operation_names: string[];
   native_gate_set?: string[];
   allowed_coupling_edges?: Array<{ source: number; target: number }>;
@@ -87,7 +102,7 @@ export type TargetPreview = {
 };
 
 export type CompilerBackend = "auto" | "qiskit_ftarget" | "pandora";
-export type ResourceEstimator = "native_qre" | "qiskit_compatibility";
+export type ResourceEstimator = "microsoft_qre";
 
 export type TranspileResponse = {
   compiler: CompilerBackend | string;
