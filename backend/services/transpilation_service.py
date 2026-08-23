@@ -44,22 +44,29 @@ def select_compiler_backend(
         and topology["topology_type"] in pandora.supported_topologies
     )
 
-    if pandora_candidate:
-        selected = "pandora"
-        selection_reason = "pandora_full_service_ready"
-    else:
-        selected = "qiskit_ftarget"
-        if not pandora.python_path.exists():
-            selection_reason = "pandora_environment_unavailable"
-        elif topology["topology_type"] not in pandora.supported_topologies:
-            selection_reason = "pandora_topology_unsupported"
-        else:
-            selection_reason = "pandora_database_unavailable"
+    # Qiskit routes with SABRE layout at optimization_level=3. The Pandora path routes
+    # with pandora_router's identity layout plus shortest-path SWAP insertion, which on
+    # QFT benchmarks produced 2.7x-5.1x more two-qubit gates than Qiskit for the same
+    # circuit and target. Routing overhead is the signal this tool exists to measure, so
+    # auto-selection defaults to the better router. Pandora remains selectable explicitly.
+    selected = "qiskit_ftarget"
+    selection_reason = "qiskit_sabre_routing_preferred"
 
     return selected, {
         "routing_mode": "auto",
         "routing_policy": {
-            "auto_strategy": "reliable_full_service_first",
+            "auto_strategy": "best_routing_quality_first",
+            "routing_quality_basis": (
+                "QFT n=4/8/12 on square_grid_surface_code: qiskit_ftarget produced 18/89/228 "
+                "two-qubit-equivalent gates, pandora produced 48/455/774."
+            ),
+            "pandora_selectable_explicitly": True,
+            # Retained for export-contract compatibility. These were never read by
+            # select_compiler_backend; the status field makes that explicit instead of
+            # advertising a size-based policy that was never applied.
+            "pandora_gate_threshold": PANDORA_GATE_THRESHOLD,
+            "pandora_qubit_threshold": PANDORA_QUBIT_THRESHOLD,
+            "pandora_threshold_status": "not_applied",
             "pandora_gate_threshold": PANDORA_GATE_THRESHOLD,
             "pandora_qubit_threshold": PANDORA_QUBIT_THRESHOLD,
             "pandora_supported_topologies": sorted(pandora.supported_topologies),

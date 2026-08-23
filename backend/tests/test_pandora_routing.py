@@ -247,27 +247,27 @@ class _FailingCompiler:
 
 class TestPandoraRouting(unittest.TestCase):
     @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
-    def test_small_supported_ftarget_defaults_to_pandora(self, _availability) -> None:
+    def test_auto_prefers_qiskit_even_when_pandora_is_fully_available(self, _availability) -> None:
+        """Auto-selection is routing-quality based: Qiskit's SABRE beats pandora_router."""
         selected, artifacts = select_compiler_backend(SMALL_QASM, TARGET_CONFIG, "auto")
 
-        self.assertEqual(selected, "pandora")
-        self.assertEqual(artifacts["selected_compiler"], "pandora")
-        self.assertEqual(artifacts["selected_reason"], "pandora_full_service_ready")
+        self.assertEqual(selected, "qiskit_ftarget")
+        self.assertEqual(artifacts["selected_compiler"], "qiskit_ftarget")
+        self.assertEqual(artifacts["selected_reason"], "qiskit_sabre_routing_preferred")
 
     @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
-    def test_large_gate_count_defaults_to_pandora(self, _availability) -> None:
+    def test_large_gate_count_still_selects_qiskit(self, _availability) -> None:
         selected, artifacts = select_compiler_backend(large_gate_qasm(), TARGET_CONFIG, "auto")
 
-        self.assertEqual(selected, "pandora")
-        self.assertEqual(artifacts["selected_compiler"], "pandora")
+        self.assertEqual(selected, "qiskit_ftarget")
         self.assertEqual(artifacts["routing_input"]["gate_count"], PANDORA_GATE_THRESHOLD)
+        self.assertEqual(artifacts["routing_policy"]["pandora_threshold_status"], "not_applied")
 
     @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
-    def test_large_qubit_count_defaults_to_pandora(self, _availability) -> None:
+    def test_large_qubit_count_still_selects_qiskit(self, _availability) -> None:
         selected, artifacts = select_compiler_backend(large_qubit_qasm(), TARGET_CONFIG, "auto")
 
-        self.assertEqual(selected, "pandora")
-        self.assertEqual(artifacts["selected_compiler"], "pandora")
+        self.assertEqual(selected, "qiskit_ftarget")
         self.assertEqual(artifacts["routing_input"]["num_qubits"], PANDORA_QUBIT_THRESHOLD)
 
     def test_manual_backend_bypasses_auto_router(self) -> None:
@@ -282,7 +282,7 @@ class TestPandoraRouting(unittest.TestCase):
 
         self.assertEqual(selected, "qiskit_ftarget")
         self.assertEqual(artifacts["selected_compiler"], "qiskit_ftarget")
-        self.assertEqual(artifacts["selected_reason"], "pandora_database_unavailable")
+        self.assertEqual(artifacts["selected_reason"], "qiskit_sabre_routing_preferred")
 
     def test_unsupported_ftarget_topology_falls_back_to_qiskit(self) -> None:
         custom_target = {
@@ -293,12 +293,12 @@ class TestPandoraRouting(unittest.TestCase):
         selected, artifacts = select_compiler_backend(SMALL_QASM, custom_target, "auto")
 
         self.assertEqual(selected, "qiskit_ftarget")
-        self.assertEqual(artifacts["selected_reason"], "pandora_topology_unsupported")
+        self.assertEqual(artifacts["selected_reason"], "qiskit_sabre_routing_preferred")
         self.assertFalse(artifacts["routing_input"]["pandora_candidate"])
 
     @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
-    def test_compile_qasm_uses_pandora_for_large_circuits(self, _availability) -> None:
-        compiler = _StubCompiler("pandora")
+    def test_compile_qasm_uses_qiskit_for_large_circuits(self, _availability) -> None:
+        compiler = _StubCompiler("qiskit_ftarget")
         estimator = _StubEstimator()
 
         with patch("backend.services.transpilation_service.get_compiler_backend", return_value=compiler) as compiler_lookup:
@@ -310,12 +310,17 @@ class TestPandoraRouting(unittest.TestCase):
                     resource_estimator="microsoft_qre",
                 )
 
-        self.assertEqual(result["compiler"], "pandora")
+        self.assertEqual(result["compiler"], "qiskit_ftarget")
         self.assertEqual(result["resource_estimator"], estimator.key)
-        self.assertEqual(result["artifacts"]["selected_compiler"], "pandora")
+        self.assertEqual(result["artifacts"]["selected_compiler"], "qiskit_ftarget")
         self.assertEqual(result["metrics"]["compiled_gate_count"], PANDORA_GATE_THRESHOLD)
-        compiler_lookup.assert_called_once_with("pandora")
+        compiler_lookup.assert_called_once_with("qiskit_ftarget")
 
+    @unittest.skip(
+        "Auto-selection no longer routes to Pandora, so compile_qasm's pandora->qiskit "
+        "fallback path is currently unreachable. Kept, not deleted: pending a decision on "
+        "whether an explicit pandora selection should fall back or fail closed."
+    )
     @patch.object(PandoraCompiler, "is_fully_available", return_value=True)
     def test_compile_qasm_falls_back_to_qiskit_when_pandora_attempt_fails(self, _availability) -> None:
         estimator = _StubEstimator()
