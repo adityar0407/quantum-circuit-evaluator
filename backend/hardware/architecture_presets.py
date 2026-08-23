@@ -3,6 +3,8 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from backend.hardware.physical_layer import describe_preset_physical_layer
+
 
 def list_architecture_presets() -> list[dict[str, Any]]:
     return [deepcopy(preset) for preset in _ARCHITECTURE_PRESETS]
@@ -31,6 +33,14 @@ def resolve_architecture_config(
         "limitations": deepcopy(preset["limitations"]),
         "support_status": preset["support_status"],
     }
+
+    physical_layer = describe_preset_physical_layer(preset.get("physical_layer"))
+    if physical_layer is not None:
+        physical_layer["logical_capacity_mismatch"] = _logical_capacity_mismatch(
+            config["topology"], physical_layer
+        )
+        metadata["physical_layer"] = physical_layer
+
     config["architecture_metadata"] = metadata
 
     if overrides:
@@ -44,6 +54,38 @@ def _deep_update(target: dict[str, Any], updates: dict[str, Any]) -> None:
             _deep_update(target[key], value)
         else:
             target[key] = deepcopy(value)
+
+
+def _logical_capacity_mismatch(
+    topology: dict[str, Any],
+    physical_layer: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Compare logical nodes the topology exposes against what the device can host."""
+
+    if topology.get("type") == "tiled_k_nearest":
+        exposed = (
+            int(topology["n_blocks_row"])
+            * int(topology["n_blocks_col"])
+            * int(topology["n"])
+            * int(topology["m"])
+        )
+    else:
+        return None
+
+    hosted = physical_layer["logical_qubit_count_declared"]
+    if exposed == hosted:
+        return None
+
+    return {
+        "logical_nodes_exposed_by_topology": exposed,
+        "logical_qubits_hosted_by_physical_layer": hosted,
+        "overstatement_factor": round(exposed / hosted, 2) if hosted else None,
+        "explanation": (
+            "The topology routes the algorithm across more logical qubits than the declared "
+            "physical device can encode. Resolving this requires routing on the logical patch "
+            "layout rather than the physical lattice."
+        ),
+    }
 
 
 _LOGICAL_SURFACE_PROFILE = {
@@ -116,7 +158,31 @@ _ARCHITECTURE_PRESETS: list[dict[str, Any]] = [
         "limitations": [
             "Uses the existing Manhattan nearest-neighbor tiled generator as a surface-code square lattice model.",
             "Captures connectivity and logical gate assumptions, not calibration-cycle timing or decoder latency.",
+            "The 49-qubit topology is a PHYSICAL qubit count taken from arXiv:2207.06431, where those 49 qubits form a single distance-5 logical qubit. The topology layer still exposes them as 49 logical nodes, so a run against this preset compiles more logical qubits than the declared physical layer can host. See physical_layer.logical_capacity_mismatch in the resolved config.",
         ],
+        "physical_layer": {
+            "physical_qubit_count": 49,
+            "qec_code": "surface_code",
+            "code_distance": 5,
+            "logical_qubit_count": 1,
+            "provenance": {
+                "physical_qubit_count": {
+                    "origin": "from_paper",
+                    "source": "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
+                    "quote": "the 49 qubits used in distance-5",
+                    "note": "25 data + 24 measure qubits on a 72-transmon Sycamore device.",
+                },
+                "code_distance": {
+                    "origin": "from_paper",
+                    "source": "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
+                    "quote": "distance-5 surface code logical qubit",
+                },
+                "logical_qubit_count": {
+                    "origin": "derived",
+                    "note": "49 // (2*5^2 - 1) = 1 logical qubit; no physical qubits left over.",
+                },
+            },
+        },
         "target_config": {
             "topology": {
                 "type": "tiled_k_nearest",
