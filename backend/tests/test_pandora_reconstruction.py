@@ -23,3 +23,22 @@ class TestPandoraReconstruction(unittest.TestCase):
 
         self.assertEqual(restored.num_qubits, 4)
         self.assertTrue(Operator(restored).equiv(Operator(circuit)))
+
+    def test_terminal_measurements_restore_the_original_wire_and_bit_assignments(self) -> None:
+        from backend.services.compilers.pandora_runner import restore_measurements
+
+        original = QuantumCircuit(4, 2)
+        original.h(2)
+        original.measure(2, 1)
+        original.x(3)
+        original.measure(3, 0)
+        optimized = original.copy_empty_like()
+        optimized.h(2)
+        optimized.x(3)
+        restore_measurements(original, optimized)
+
+        self.assertEqual(
+            [(optimized.find_bit(op.qubits[0]).index, optimized.find_bit(op.clbits[0]).index)
+             for op in optimized.data[-2:]],
+            [(2, 1), (3, 0)],
+        )

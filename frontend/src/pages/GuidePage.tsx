@@ -1,4 +1,5 @@
 import { ArrowRight, BarChart3, Cpu, PanelsTopLeft, Shield, TerminalSquare } from "lucide-react";
+import { useEffect } from "react";
 import { SectionLabel } from "../components/tool/ToolPrimitives";
 
 type StageCard = {
@@ -35,7 +36,14 @@ const stageCards: StageCard[] = [
   },
 ];
 
-export function GuidePage() {
+export function GuidePage({ section }: { section?: string }) {
+  useEffect(() => {
+    if (!section) return;
+    const heading = document.getElementById(section);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView();
+  }, [section]);
+
   return (
     <main className="guide-shell">
       <section className="guide-overview-header">
@@ -94,15 +102,63 @@ export function GuidePage() {
         })}
       </section>
 
+      <section className="guide-tool-reference" aria-labelledby="compiler-selection">
+        <h2 id="compiler-selection" tabIndex={-1}>Compilers</h2>
+        <p>In Architecture, choose the compiler and the logical graph it routes on. Auto currently selects Qiskit FTarget.</p>
+        <article className="guide-stage-card">
+          <h3 id="qiskit-ftarget" tabIndex={-1}>Qiskit FTarget</h3>
+          <p>
+            QCE builds a Qiskit Target from your allowed gates and coupling map, then runs Qiskit’s preset pass manager
+            at optimization level 3. The compiled gates and their qubit assignments are the input to resource estimation.
+            Results distinguishes SWAPs observed during routing from the gates that remain after optimization.
+          </p>
+          <a href="https://quantum.cloud.ibm.com/docs/en/qiskit/transpiler-stages">IBM Qiskit transpiler documentation</a>
+        </article>
+        <article className="guide-stage-card">
+          <h3 id="pandora" tabIndex={-1}>Pandora</h3>
+          <p>
+            QCE normalizes the circuit to the target gate basis and routes it on supported tiled, heavy-hex, and heavy-square layouts.
+            It then uses Pandora for circuit translation and optional database-backed rewrites. PostgreSQL enables the rewrites.
+            Use Qiskit FTarget for custom logical coupling maps.
+          </p>
+          <a href="https://github.com/ioanamoflic/pandora">Pandora source and setup</a>
+        </article>
+        <a href="#architecture">Back to Architecture</a>
+      </section>
+
+      <section className="guide-tool-reference" aria-labelledby="microsoft-qre">
+        <h2 id="microsoft-qre" tabIndex={-1}>Microsoft Quantum Resource Estimator</h2>
+        <p>
+          QCE converts the compiled circuit to a QDK trace and removes idle wires from the estimator input.
+          It runs QDK’s PSSPC and lattice-surgery transforms, then estimates physical qubits and runtime for the
+          chosen hardware and error-correction profiles. The coupling map affects the estimate through the compiled
+          gates. Estimates requiring remote links are currently unavailable.
+        </p>
+        <a href="https://learn.microsoft.com/en-us/azure/quantum/qre-estimation-results">Microsoft QDK resource estimation documentation</a>
+        <a href="#estimation">Back to Estimation</a>
+      </section>
+
+      <section className="guide-tool-reference" aria-labelledby="hardware-profiles">
+        <h2 id="hardware-profiles" tabIndex={-1}>Hardware profiles</h2>
+        <p>Hardware profiles supply physical error rates and operation times to QDK. Start with the recommended values or enter your own measurements.</p>
+        <article className="guide-stage-card">
+          <h3 id="hardware-profiles-gate-based" tabIndex={-1}>Gate-based</h3>
+          <p>Uses QDK’s GateBased model with surface-code error correction. QCE takes the largest of the configured operation error rates for the model’s combined error parameter.</p>
+        </article>
+        <article className="guide-stage-card">
+          <h3 id="hardware-profiles-neutral-atom" tabIndex={-1}>Neutral atom</h3>
+          <p>Uses QDK’s NeutralAtom model with separate gate and measurement values. It supports the standard surface-code model and the low-movement variant.</p>
+        </article>
+        <a href="https://learn.microsoft.com/en-us/azure/quantum/qre-estimation-results#build-a-hardware-architecture-model">Microsoft’s hardware model example</a>
+        <a href="#estimation">Back to Estimation</a>
+      </section>
+
       <section className="guide-cta-card">
         <div>
           <h2>Ready to begin your analysis?</h2>
           <p>Open the tool workflow and move through circuit setup, architecture mapping, and estimation one stage at a time.</p>
         </div>
         <div className="guide-cta-actions">
-          <button type="button" className="secondary" onClick={() => (window.location.hash = "credits")}>
-            View documentation
-          </button>
           <button type="button" onClick={() => (window.location.hash = "tool")}>
             Initialize pipeline
             <ArrowRight aria-hidden="true" />

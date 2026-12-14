@@ -4,6 +4,7 @@ import json
 import sys
 import traceback
 from collections import Counter
+from contextlib import redirect_stdout
 from contextlib import suppress
 
 from qiskit import QuantumCircuit
@@ -48,13 +49,17 @@ async def run_database_mode(payload: dict, circuit: QuantumCircuit) -> dict:
 
 async def optimize_circuit(payload: dict, circuit: QuantumCircuit, db: PandoraDB) -> dict:
     db_config = payload["db_config"]
+    rewrite_input = circuit.copy_empty_like()
+    rewrite_input.data = [
+        instruction for instruction in circuit.data if instruction.operation.name != "measure"
+    ]
     repo = GateRepository(db)
     service = PandoraService(
         db,
         repo,
         decomposition_window_size=payload.get("window_size", 10_000),
     )
-    await service.build_circuit(circuit)
+    await service.build_circuit(rewrite_input)
 
     before = await repo.fetch_all()
     optimiser = PandoraOptimiser(
@@ -74,7 +79,8 @@ async def optimize_circuit(payload: dict, circuit: QuantumCircuit, db: PandoraDB
     await optimiser.start()
 
     after = await repo.fetch_all()
-    optimized_circuit = restore_physical_wires(circuit, after)
+    optimized_circuit = restore_physical_wires(rewrite_input, after)
+    restore_measurements(circuit, optimized_circuit)
 
     return {
         "database_enabled": True,
@@ -113,6 +119,15 @@ def restore_physical_wires(circuit: QuantumCircuit, gates: list) -> QuantumCircu
         reconstructed, qubits=[circuit.find_bit(qubit).index for qubit in first_use], inplace=True,
     )
     return width_preserving
+
+
+def restore_measurements(original: QuantumCircuit, optimized: QuantumCircuit) -> None:
+    for instruction in original.data:
+        if instruction.operation.name == "measure":
+            optimized.measure(
+                original.find_bit(instruction.qubits[0]).index,
+                original.find_bit(instruction.clbits[0]).index,
+            )
 
 
 def run_translation_mode(circuit: QuantumCircuit) -> dict:
@@ -163,7 +178,8 @@ def main() -> int:
         result = run_translation_mode(circuit)
     if mode == "translate" and payload.get("use_database") and not result["unsupported_operations"]:
         try:
-            result.update(asyncio.run(run_database_mode(payload, circuit)))
+            with redirect_stdout(sys.stderr):
+                result.update(asyncio.run(run_database_mode(payload, circuit)))
         except Exception as exc:
             result.update(
                 {

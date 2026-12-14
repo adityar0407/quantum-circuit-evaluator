@@ -238,10 +238,24 @@ def _normalize_for_pandora_routing(circuit: QuantumCircuit, topology: dict[str, 
 
 
 def _database_mode_supported_for_circuit(circuit: QuantumCircuit) -> bool:
-    return int(circuit.count_ops().get("measure", 0)) == 0
+    # Measurements can be restored after rewrites when later gates never use their wires.
+    measured_qubits = set()
+    has_unmeasured_operations = False
+    for instruction in circuit.data:
+        if instruction.operation.name == "measure":
+            measured_qubits.update(instruction.qubits)
+            continue
+        if (
+            measured_qubits.intersection(instruction.qubits)
+            or instruction.clbits
+            or getattr(instruction.operation, "condition", None) is not None
+        ):
+            return False
+        has_unmeasured_operations = True
+    return has_unmeasured_operations
 
 
 def _database_skip_reason(circuit: QuantumCircuit) -> str:
-    if int(circuit.count_ops().get("measure", 0)) > 0:
-        return "Pandora database reconstruction cannot map measurement gate code 14 back to Qiskit in the installed Pandora package."
+    if not _database_mode_supported_for_circuit(circuit):
+        return "PostgreSQL rewrites require gates followed by terminal measurements. Mid-circuit measurements and classical control use Pandora translation only."
     return "Pandora database was not reachable."

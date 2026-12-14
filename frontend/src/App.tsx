@@ -9,6 +9,7 @@ import type {
   CompilerBackend,
   EstimationProfiles,
   ResourceCapabilities,
+  ResourceEstimator,
   TargetConfig,
   TargetPreview,
   TranspileResponse,
@@ -243,7 +244,7 @@ function parseCircuitFileContent(fileName: string, content: string): string {
 }
 
 function resolveViewFromHash(hash: string): AppView {
-  const key = hash.replace(/^#/, "");
+  const [key] = hash.replace(/^#/, "").split("/");
   if (key === "credits") {
     return "credits";
   }
@@ -343,7 +344,6 @@ function AppFooter({ view, status }: { view: AppView; status?: string; message?:
     <footer className="app-footer">
       <div className="app-footer-inner">
         <div className="app-footer-left">
-          <span>© 2024 Quantum Research Labs</span>
           {view === "tool" ? (
             <>
               <span className="footer-status-dot" />
@@ -573,13 +573,14 @@ function CreditsPage() {
 }
 
 export function App() {
-  const [view, setView] = useState<AppView>(() => resolveViewFromHash(window.location.hash));
-  const [toolView, setToolView] = useState<ToolView>(() => resolveToolViewFromHash(window.location.hash));
+  const [locationHash, setLocationHash] = useState(() => window.location.hash);
+  const view = resolveViewFromHash(locationHash);
+  const toolView = resolveToolViewFromHash(locationHash);
   const [qasm, setQasm] = useState(defaultQasm);
   const [targetConfig, setTargetConfig] = useState<TargetConfig>(defaultTargetConfig);
   const [selectedModality, setSelectedModality] = useState<ModalityKey>(defaultModality);
   const [compilerBackend, setCompilerBackend] = useState<CompilerBackend>("auto");
-  const resourceEstimator = "microsoft_qre" as const;
+  const [resourceEstimator, setResourceEstimator] = useState<ResourceEstimator>("microsoft_qre");
   const [estimationProfiles, setEstimationProfiles] = useState<EstimationProfiles>(() => cloneEstimationProfiles());
   const [resourceCapabilities, setResourceCapabilities] = useState<ResourceCapabilities>();
   const [architecturePresets, setArchitecturePresets] = useState<ArchitecturePreset[]>([]);
@@ -619,8 +620,7 @@ export function App() {
 
   useEffect(() => {
     function syncViewFromHash() {
-      setView(resolveViewFromHash(window.location.hash));
-      setToolView(resolveToolViewFromHash(window.location.hash));
+      setLocationHash(window.location.hash);
     }
     window.addEventListener("hashchange", syncViewFromHash);
     return () => window.removeEventListener("hashchange", syncViewFromHash);
@@ -869,6 +869,7 @@ export function App() {
   function resetDefaults() {
     setQasm("");
     setCompilerBackend("auto");
+    setResourceEstimator("microsoft_qre");
     const defaultPreset = architecturePresets.find((preset) => preset.id === defaultTargetConfig.architecture_preset);
     if (defaultPreset) {
       applyArchitecturePreset(defaultPreset.id);
@@ -918,7 +919,7 @@ export function App() {
     return (
         <>
         <TopToolbar view={view} />
-        <GuidePage />
+        <GuidePage section={locationHash.split("/")[1]} />
         <AppFooter view={view} />
       </>
     );
@@ -1012,6 +1013,11 @@ export function App() {
         {toolView === "estimation" ? (
           <EstimationStage
             resourceCapabilities={resourceCapabilities}
+            resourceEstimator={resourceEstimator}
+            onSelectEstimator={(estimator) => {
+              setResourceEstimator(estimator);
+              setRunResult(undefined);
+            }}
             estimationProfiles={estimationProfiles}
             status={status}
             onUpdateProfileSection={updateProfileSection}

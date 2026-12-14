@@ -1,6 +1,6 @@
 # Python environments and generated files
 /venv/
-/.venv/
+/.qce-python310-*/
 __pycache__/
 *.pyc
 *.egg-info/

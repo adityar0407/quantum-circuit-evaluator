@@ -106,6 +106,7 @@ export function ResultsStage({
   const traceInput = asRecord(reproducibleExport.qre_input);
   const traceSummary = asRecord(traceInput.trace_operation_summary);
   const qdkGateCounts = traceSummary.instruction_counts as Record<string, number> | undefined;
+  const pandoraArtifacts = asRecord(runResult.artifacts);
 
   return (
     <section id="results" className="workspace-section results-stage">
@@ -139,6 +140,15 @@ export function ResultsStage({
             : ""}
         </span>
       </div>
+
+      {runResult.compiler === "pandora" ? (
+        <div className={`estimator-status${pandoraArtifacts.database_enabled ? "" : " estimator-status-neutral"}`}>
+          <strong>{pandoraArtifacts.database_enabled ? "Pandora database rewrites ran" : "Pandora translation only"}</strong>
+          {!pandoraArtifacts.database_enabled ? (
+            <span>{String(pandoraArtifacts.database_error ?? pandoraArtifacts.database_skipped_reason ?? "PostgreSQL rewrites were unavailable for this run.")}</span>
+          ) : null}
+        </div>
+      ) : null}
 
       {hasPhysicalLayerAssessment ? (
         <PanelCard

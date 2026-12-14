@@ -62,6 +62,8 @@ http://127.0.0.1:4173
 ```
 
 If either port is already in use, the launcher stops and tells you which process to clear first.
+The frontend forwards `/api` to the local backend. Set `VITE_API_BASE` when
+building for a deployment where the API is hosted separately.
 
 ## Repository Layout
 
@@ -144,9 +146,15 @@ the optional Pandora compiler on supported layouts. This Pandora revision pins Q
 1.4.4, the same version as QCE.
 
 ```bash
-python -m pip install -r requirements.txt \
-  'pandora @ git+https://github.com/ioanamoflic/pandora.git@db514c7a106f91f77d4b60215cf5de9a4201f7e9'
+python -m pip install --src "$PWD/venv/src" -r requirements.txt \
+  'qualtran==0.7.0' \
+  -e 'git+https://github.com/ioanamoflic/pandora.git@db514c7a106f91f77d4b60215cf5de9a4201f7e9#egg=pandora'
 ```
+
+Pandora imports Qualtran during startup. Qualtran 0.7.0 works with the Cirq
+version pinned by Microsoft QRE.
+Install Pandora in editable mode so it can read the SQL procedures from the
+source checkout. The wheel for this revision omits those files.
 
 Database-backed rewrites require PostgreSQL on `127.0.0.1:55432` and a dedicated
 database named `pandora`. The database is scratch space: Pandora recreates its
@@ -159,7 +167,11 @@ psql -X -h 127.0.0.1 -p 55432 -d pandora -c "select current_database()"
 ```
 
 Use the PostgreSQL major version recorded in `.pandora-postgres/PG_VERSION`.
-Start this cluster separately from the web app when you want database rewrites.
+`npm run dev` tries to start an existing project-local cluster when the
+matching `pg_ctl` is available. Results shows whether the run used database
+rewrites or translation only. Terminal measurements are preserved across
+rewrites. Circuits with mid-circuit measurements on reused wires use
+translation only.
 
 Run exports record:
 

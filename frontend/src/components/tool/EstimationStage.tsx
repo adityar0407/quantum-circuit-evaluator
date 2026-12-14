@@ -1,8 +1,9 @@
 import { ArrowRight } from "lucide-react";
-import type { ResourceCapabilities } from "../../api/types";
+import type { ResourceCapabilities, ResourceEstimator } from "../../api/types";
 import type { QecModelKey } from "../../state/defaults";
 import { qecModelOptions, qecModelParameterFields } from "../../state/defaults";
 import { PanelCard, SectionLabel } from "./ToolPrimitives";
+import { DocumentedSelect } from "./DocumentedSelect";
 
 function AssumptionField({
   label,
@@ -49,7 +50,8 @@ function formatNumber(value: unknown): string {
 }
 
 function friendlyHardwareModel(key: string): string {
-  return key === "neutral_atom" ? "Neutral-atom hardware" : "Standard quantum hardware";
+  const labels: Record<string, string> = { gate_based: "Gate-based", neutral_atom: "Neutral atom" };
+  return labels[key] ?? key;
 }
 
 function friendlyPhysicalFieldLabel(key: string): string {
@@ -110,6 +112,8 @@ function physicalFieldHelp(key: string): string | undefined {
 
 export function EstimationStage({
   resourceCapabilities,
+  resourceEstimator,
+  onSelectEstimator,
   estimationProfiles,
   status,
   onUpdateProfileSection,
@@ -122,6 +126,8 @@ export function EstimationStage({
   onProceed,
 }: {
   resourceCapabilities?: ResourceCapabilities;
+  resourceEstimator: ResourceEstimator;
+  onSelectEstimator: (value: ResourceEstimator) => void;
   estimationProfiles: { physical_hardware: Record<string, unknown>; qec: Record<string, unknown>; network?: Record<string, unknown> };
   status: "idle" | "loading" | "ready" | "error";
   onUpdateProfileSection: (section: "physical_hardware" | "qec" | "network", key: string, value: unknown) => void;
@@ -184,6 +190,19 @@ export function EstimationStage({
 
       <div className="tool-grid tool-grid-estimation">
         <div className="stack-column">
+          <PanelCard title="Resource estimator" className="estimation-primary-card">
+            <DocumentedSelect
+              label="Estimator"
+              value={resourceEstimator}
+              onChange={onSelectEstimator}
+              choices={[{
+                value: "microsoft_qre",
+                label: estimatorCapability?.label ?? "Microsoft Quantum Resource Estimator",
+                docsHref: "#docs/microsoft-qre",
+                disabled: estimatorCapability?.available === false,
+              }]}
+            />
+          </PanelCard>
           <PanelCard label="Physical hardware" title="Hardware numbers used by the estimator" className="estimation-primary-card">
             <div className="form-grid">
               <label className="field">
@@ -194,17 +213,16 @@ export function EstimationStage({
                 </select>
                 <small className="field-hint">Choose recommended values for a quick estimate, or enter measured and experimental values.</small>
               </label>
-              <label className="field">
-                <span>Hardware type</span>
-                <select value={selectedHardwareModel} onChange={(event) => onUpdateHardwareModel(event.target.value)}>
-                  {verifiedHardwareModels.map((model) => (
-                    <option key={model.key} value={model.key}>
-                      {friendlyHardwareModel(model.key)}
-                    </option>
-                  ))}
-                </select>
-                <small className="field-hint">Choose the Microsoft QRE physical gate, error, and timing model.</small>
-              </label>
+              <DocumentedSelect
+                label="Hardware profile"
+                value={selectedHardwareModel}
+                onChange={onUpdateHardwareModel}
+                choices={verifiedHardwareModels.map((model) => ({
+                  value: model.key,
+                  label: friendlyHardwareModel(model.key),
+                  docsHref: `#docs/hardware-profiles-${model.key.replace(/_/g, "-")}`,
+                }))}
+              />
             </div>
 
             {physicalProfileMode === "custom" ? (

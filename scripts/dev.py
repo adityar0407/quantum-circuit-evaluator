@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import signal
 import socket
@@ -14,14 +15,44 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = ROOT / "frontend"
 VENV_PYTHON = ROOT / "venv" / "bin" / "python"
-LEGACY_VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
+PANDORA_DATA = ROOT / ".pandora-postgres"
+
+
+def loopback_port_open(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.2)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
 def ensure_port_free(port: int, label: str) -> None:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.2)
-        if sock.connect_ex(("127.0.0.1", port)) == 0:
-            raise SystemExit(f"{label} port {port} is already in use. Stop the existing process and rerun `npm run dev`.")
+    if loopback_port_open(port):
+        raise SystemExit(f"{label} port {port} is already in use. Stop the existing process and rerun `npm run dev`.")
+
+
+def start_local_pandora_database() -> None:
+    version_file = PANDORA_DATA / "PG_VERSION"
+    if loopback_port_open(55432) or not version_file.is_file():
+        return
+    pg_ctl = shutil.which("pg_ctl")
+    major = version_file.read_text().strip()
+    if pg_ctl is None:
+        print(f"[pandora] Install PostgreSQL {major} and put pg_ctl on PATH for database rewrites.", flush=True)
+        return
+    try:
+        version = subprocess.run([pg_ctl, "--version"], capture_output=True, text=True, check=True, timeout=3)
+        version_number = version.stdout.partition(") ")[2].partition(" ")[0].strip()
+        if version_number.split(".")[0] != major:
+            print(f"[pandora] This cluster needs PostgreSQL {major}. Check the pg_ctl on PATH.", flush=True)
+            return
+        log_file = PANDORA_DATA / "postgres.log"
+        subprocess.run(
+            [pg_ctl, "-D", str(PANDORA_DATA), "-l", str(log_file),
+             "-o", "-p 55432 -h 127.0.0.1", "-w", "-t", "8", "start"],
+            check=True, capture_output=True, timeout=10,
+        )
+        print("[pandora] PostgreSQL started on 127.0.0.1:55432.", flush=True)
+    except (OSError, subprocess.SubprocessError):
+        print("[pandora] PostgreSQL could not start. See .pandora-postgres/postgres.log. Pandora can still translate circuits.", flush=True)
 
 
 def pump_output(stream, prefix: str) -> None:
@@ -43,18 +74,18 @@ def terminate_process(process: subprocess.Popen[str]) -> None:
 
 
 def main() -> int:
-    python = VENV_PYTHON if VENV_PYTHON.exists() else LEGACY_VENV_PYTHON
-    if not python.exists():
+    if not VENV_PYTHON.exists():
         raise SystemExit("Create the Python environment with `python3.11 -m venv venv`.")
     if shutil.which("npm") is None:
         raise SystemExit("npm is not available on PATH.")
 
     ensure_port_free(8000, "Backend")
     ensure_port_free(4173, "Frontend")
+    start_local_pandora_database()
 
     backend = subprocess.Popen(
         [
-            str(python),
+            str(VENV_PYTHON),
             "-m",
             "uvicorn",
             "backend.api.app:app",
@@ -65,6 +96,7 @@ def main() -> int:
             "8000",
         ],
         cwd=ROOT,
+        env={**os.environ, "QDK_PYTHON_TELEMETRY": "none"},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

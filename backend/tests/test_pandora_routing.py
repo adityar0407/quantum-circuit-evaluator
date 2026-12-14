@@ -456,7 +456,7 @@ cx q[0],q[3];
         self.assertNotIn("barrier", submitted_qasm.lower())
         self.assertNotIn("barrier", result.compiled_circuit.count_ops())
 
-    def test_pandora_skips_database_mode_for_measured_circuits(self) -> None:
+    def test_pandora_uses_database_mode_for_terminal_measurements(self) -> None:
         compiler = PandoraCompiler()
         submitted_payload: dict[str, object] = {}
 
@@ -471,9 +471,18 @@ cx q[0],q[3];
                     result = compiler.compile(QFT_WITH_BARRIER_QASM, target_config=LINEAR_TARGET_CONFIG)
 
         self.assertEqual(result.compiler, "pandora")
-        self.assertEqual(submitted_payload["use_database"], False)
-        self.assertEqual(result.artifacts["database_mode"], False)
-        self.assertIn("gate code 14", result.artifacts["database_skipped_reason"])
+        self.assertTrue(submitted_payload["use_database"])
+        self.assertNotIn("database_skipped_reason", result.artifacts)
+
+    def test_pandora_skips_rewrites_when_a_measured_wire_is_reused(self) -> None:
+        from backend.services.compilers.pandora_compiler import _database_mode_supported_for_circuit
+
+        circuit = QuantumCircuit(2, 1)
+        circuit.h(0)
+        circuit.measure(0, 0)
+        circuit.cx(0, 1)
+
+        self.assertFalse(_database_mode_supported_for_circuit(circuit))
 
     def test_pandora_database_failure_keeps_translation_result(self) -> None:
         compiler = PandoraCompiler()

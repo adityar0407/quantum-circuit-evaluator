@@ -4,6 +4,7 @@ import type { ArchitecturePreset, CompilerBackend, CouplingMapInput, TargetConfi
 import type { ModalityKey, ModalitySettings } from "../../state/defaults";
 import { modalityPresets } from "../../state/defaults";
 import { PanelCard, SectionLabel, SurfaceMetric } from "./ToolPrimitives";
+import { DocumentedSelect } from "./DocumentedSelect";
 
 type GateGroup = "sq_gates" | "two_q_gates" | "inter_device_gates";
 
@@ -441,17 +442,21 @@ export function ArchitectureStage(props: {
                 <strong title={modalityPresets[inferredModality].label}>{modalityPresets[inferredModality].label}</strong>
               </div>
             </div>
-            <label className="field">
-              <span>Compiler</span>
-              <select
-                value={compilerBackend}
-                onChange={(event) => onSelectCompiler(event.target.value as CompilerBackend)}
-              >
-                <option value="auto">Auto (Qiskit FTarget)</option>
-                <option value="qiskit_ftarget">Qiskit FTarget</option>
-                <option value="pandora" disabled={topology.type === "custom_coupling_map"}>Pandora</option>
-              </select>
-            </label>
+            <DocumentedSelect
+              label="Compiler"
+              value={compilerBackend}
+              onChange={onSelectCompiler}
+              choices={[
+                { value: "auto", label: "Auto (Qiskit FTarget)", docsHref: "#docs/compiler-selection" },
+                { value: "qiskit_ftarget", label: "Qiskit FTarget", docsHref: "#docs/qiskit-ftarget" },
+                {
+                  value: "pandora",
+                  label: "Pandora",
+                  docsHref: "#docs/pandora",
+                  disabled: topology.type === "custom_coupling_map",
+                },
+              ]}
+            />
             {topology.type === "custom_coupling_map" && compilerBackend === "pandora" ? (
               <p className="field-hint">Select Qiskit FTarget or Auto for this custom logical map.</p>
             ) : null}
