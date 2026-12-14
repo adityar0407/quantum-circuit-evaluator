@@ -12,10 +12,17 @@ export type CircuitPreview = CircuitSummary & {
   warnings: string[];
 };
 
+export type CouplingMapInput = {
+  qubit_count: number;
+  coupling_map: Array<[number, number]>;
+  source?: string;
+};
+
 export type TargetConfig = {
   architecture_preset?: string;
   architecture_metadata?: Record<string, unknown>;
   topology_metadata?: Record<string, unknown>;
+  physical_device?: CouplingMapInput;
   topology: Record<string, unknown>;
   profile: Record<string, unknown>;
 };
@@ -90,8 +97,8 @@ export type TargetPreview = {
   k_intra?: number;
   k_intra_semantics?: string;
   compiler_node_semantics?: string;
-  compiler_node_count?: number;
-  physical_qubit_count?: number;
+  compiler_node_count?: number | null;
+  physical_qubit_count?: number | null;
   topology_layers?: Record<string, unknown>;
   operation_names: string[];
   native_gate_set?: string[];

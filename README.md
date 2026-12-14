@@ -22,27 +22,26 @@ git clone https://github.com/adityar0407/quantum-circuit-evaluator.git
 cd quantum-circuit-evaluator
 ```
 
-Create and activate a Python 3.11 (or newer) virtual environment. Python 3.10
-cannot satisfy the pinned Microsoft QDK QRE dependencies:
+Create and activate `venv` with Python 3.11. The pinned `qdk[qre]` release
+requires [Cirq Core 1.6.1](https://pypi.org/project/cirq-core/1.6.1/), which
+requires at least Python 3.11.
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
+python3.11 -m venv venv
+source venv/bin/activate
 ```
 
 Install Python dependencies and the local package:
 
 ```bash
-pip install -r requirements.txt
-pip install -e .
+python -m pip install -r requirements.txt
+python -m pip install -e .
 ```
 
 Install frontend dependencies:
 
 ```bash
-cd frontend
-npm install
-cd ..
+npm --prefix frontend ci
 ```
 
 Launch the local app:
@@ -66,28 +65,19 @@ If either port is already in use, the launcher stops and tells you which process
 
 ## Repository Layout
 
-```text
-quantum-circuit-evaluator/
-├── backend/
-│   ├── api/
-│   ├── hardware/
-│   ├── models/
-│   ├── services/
-│   │   ├── compilers/
-│   │   └── resource_estimators/
-│   └── tests/
-├── frontend/
-│   └── src/
-├── scripts/
-├── docs/
-├── examples/
-├── package.json
-└── requirements.txt
-```
+| Directory | Contents |
+| --- | --- |
+| `backend/` | FastAPI routes, architecture presets, compilers, logical IR, resource estimation, and tests |
+| `frontend/` | React interface for circuit input, architecture configuration, and results |
+| `docs/` | [Backend guide](docs/backend_function_glossary.md) and error-correction notes |
+| `examples/` | Example target configuration |
+| `research/` | [Architecture references](research/papers/README.md), [project report](research/archive/project-report.pdf), benchmark figures, and an archived QEC compiler prototype |
+| `scripts/` | Local development launcher |
 
-The frontend is responsible for circuit input, architecture configuration, estimation-profile configuration, results display, and run export.
-
-The backend is responsible for circuit parsing, target construction, compiler selection, placement and routing, Logical IR generation, resource estimation, and reproducible export generation.
+The QEC compiler prototype is preserved for reference. The app and test suite
+use the implementation in `backend/`. The optional
+[pyLIQTR research requirements](research/requirements-pyliqtr.txt) use a
+separate environment only if you run that research workflow.
 
 ## Evaluation Pipeline
 
@@ -148,7 +138,15 @@ The Qiskit FTarget compiler performs architecture-aware transpilation against th
 
 ### Pandora
 
-Pandora is an alternative compiler and routing path. Select **Pandora** explicitly to use it on a supported topology. Auto mode currently selects Qiskit.
+The compiler selector in **Architecture** defaults to Auto, which selects
+Qiskit FTarget. Install Pandora in the same `venv` as the backend to enable
+the optional Pandora compiler on supported layouts. This Pandora revision pins Qiskit
+1.4.4, the same version as QCE.
+
+```bash
+python -m pip install -r requirements.txt \
+  'pandora @ git+https://github.com/ioanamoflic/pandora.git@db514c7a106f91f77d4b60215cf5de9a4201f7e9'
+```
 
 Database-backed rewrites require PostgreSQL on `127.0.0.1:55432` and a dedicated
 database named `pandora`. The database is scratch space: Pandora recreates its
@@ -275,15 +273,14 @@ The goal is to provide not just final numbers, but also the assumptions and tran
 Run the backend test suite:
 
 ```bash
-python3.11 -m pytest -q backend/tests
+python -m pytest -q
 ```
 
-Build the frontend:
+Test and build the frontend:
 
 ```bash
-cd frontend
-npm run build
-cd ..
+npm --prefix frontend test
+npm --prefix frontend run build
 ```
 
 Check the backend capability endpoint after launching:

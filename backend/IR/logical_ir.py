@@ -228,6 +228,8 @@ def _build_compiler_metadata(
             "original_layout": artifacts.get("original_layout"),
             "final_layout": artifacts.get("final_layout"),
             "routing_swaps": artifacts.get("routing_swaps", 0),
+            "routing_swaps_basis": artifacts.get("routing_swaps_basis"),
+            "routing_stage": artifacts.get("routing_stage"),
             "optimization_level": artifacts.get("optimization_level"),
             "target_snapshot": artifacts.get("target_snapshot")
             or {

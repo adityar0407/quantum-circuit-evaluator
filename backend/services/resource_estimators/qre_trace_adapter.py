@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import math
 import operator
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -181,6 +182,11 @@ def logical_ir_to_qdk_trace(logical_ir: LogicalIR) -> QreTraceAdapterResult:
             "mapped_operation_count": len(mapped_operations),
             "skipped_operation_count": len(skipped_operations),
             "mapped_operations": mapped_operations,
+            "instruction_counts": dict(Counter(
+                instruction
+                for operation in mapped_operations
+                for instruction in operation["qre_instructions"]
+            )),
             "skipped_operations": skipped_operations,
             "trace_json": trace.to_json(),
             "compaction_policy": "Remove only qubit wires untouched by every non-barrier, non-delay operation immediately before QRE.",

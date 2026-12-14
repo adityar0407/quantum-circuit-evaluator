@@ -1,5 +1,6 @@
-import unittest
 import os
+import unittest
+from tempfile import TemporaryDirectory
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 
@@ -25,9 +26,9 @@ class TestFTarget(unittest.TestCase):
             }
         }
         
-        # Create a directory to hold the plots so they don't clutter the root folder
-        cls.plot_dir = "test_plots"
-        os.makedirs(cls.plot_dir, exist_ok=True)
+        plot_dir = TemporaryDirectory(prefix="qce-test-plots-")
+        cls.addClassCleanup(plot_dir.cleanup)
+        cls.plot_dir = plot_dir.name
 
     def test_tiled_k_nearest_instantiation_and_plot(self):
         """Tests standard tiled grid networking and plot generation."""

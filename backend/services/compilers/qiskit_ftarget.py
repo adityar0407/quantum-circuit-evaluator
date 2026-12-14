@@ -15,6 +15,15 @@ class QiskitFTargetCompiler:
     def compile(self, qasm: str, target_config: dict[str, Any]) -> CompilationResult:
         circuit = circuit_from_qasm(qasm)
         target = build_target(target_config)
+        routing_stage: dict[str, Any] = {}
+
+        def record_routing_pass(**event: Any) -> None:
+            pass_name = event["pass_"].name()
+            if pass_name in {"SabreLayout", "SabreSwap"}:
+                routing_stage.update(
+                    pass_name=pass_name,
+                    explicit_swap_count=int(event["dag"].count_ops().get("swap", 0)),
+                )
 
         try:
             pass_manager = generate_preset_pass_manager(
@@ -22,7 +31,7 @@ class QiskitFTargetCompiler:
                 target=target,
                 seed_transpiler=1738,
             )
-            compiled = pass_manager.run(circuit)
+            compiled = pass_manager.run(circuit, callback=record_routing_pass)
         except Exception as exc:
             raise CompilerError(f"Qiskit FTarget compilation failed: {exc}") from exc
 
@@ -39,6 +48,8 @@ class QiskitFTargetCompiler:
                     0,
                     int(compiled.count_ops().get("swap", 0)) - int(circuit.count_ops().get("swap", 0)),
                 ),
+                "routing_swaps_basis": "net_explicit_swaps_in_optimized_output",
+                "routing_stage": routing_stage or None,
                 "target_snapshot": {
                     "topology_type": getattr(target, "type", None),
                     "total_qubits": getattr(target, "total_qubits", None),

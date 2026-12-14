@@ -20,18 +20,64 @@ def build_target(config: dict[str, Any]) -> FTarget:
 
 
 def resolve_target_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Resolve a preset-backed request into the effective FTarget configuration."""
+    """Resolve the compiler target and attach any physical device reference."""
+    resolved = config
+    if "architecture_preset" in config:
+        overrides = {
+            key: value
+            for key, value in config.items()
+            if key not in {"architecture_preset", "architecture_metadata"}
+        }
+        resolved = resolve_architecture_config(str(config["architecture_preset"]), overrides or None)
 
-    if "architecture_preset" not in config:
-        return config
-
-    preset_id = str(config["architecture_preset"])
-    overrides = {
-        key: value
-        for key, value in config.items()
-        if key not in {"architecture_preset", "architecture_metadata"}
+    if "physical_device" not in resolved:
+        return resolved
+    device = _validate_physical_device(resolved["physical_device"])
+    metadata = resolved.get("architecture_metadata", {})
+    if not isinstance(metadata, dict):
+        metadata = {}
+    layers = metadata.get("topology_layers", {})
+    if not isinstance(layers, dict):
+        layers = {}
+    return {
+        **resolved,
+        "architecture_metadata": {
+            **metadata,
+            "topology_layers": {**layers, "physical_device": device},
+        },
     }
-    return resolve_architecture_config(preset_id, overrides=overrides or None)
+
+
+def _validate_physical_device(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("physical_device must be an object.")
+    count = raw.get("qubit_count")
+    if type(count) is not int or count < 1:
+        raise ValueError("physical_device.qubit_count must be a positive integer.")
+    edges = raw.get("coupling_map")
+    if not isinstance(edges, list):
+        raise ValueError("physical_device.coupling_map must be a list of directed edges.")
+    for edge in edges:
+        if (
+            not isinstance(edge, list)
+            or len(edge) != 2
+            or any(type(node) is not int or not 0 <= node < count for node in edge)
+            or edge[0] == edge[1]
+        ):
+            raise ValueError(
+                "Each physical coupling edge must connect two different integer qubit "
+                "indices within physical_device.qubit_count."
+            )
+    source = raw.get("source")
+    if source is not None and (not isinstance(source, str) or not source.strip()):
+        raise ValueError("physical_device.source must be a nonempty string when supplied.")
+    return {
+        "role": "physical_device_reference",
+        "node_semantics": "physical_qubit",
+        "qubit_count": count,
+        "coupling_map": edges,
+        "source": source,
+    }
 
 
 def _node_positions(target: FTarget) -> dict[int, tuple[float, float]]:
@@ -78,6 +124,7 @@ def preview_target(config: dict[str, Any]) -> dict:
         "compiler_node_count": topology["compiler_node_count"],
         "physical_qubit_count": topology["physical_qubit_count"],
         "topology_layers": topology["topology_layers"],
+        "architecture_limitations": topology["architecture_limitations"],
         "operation_names": topology["operation_names"],
         "nodes": topology["nodes"],
         "edges": topology["edges"],
@@ -103,6 +150,18 @@ def export_target_topology(target: FTarget) -> dict[str, Any]:
     physical_layer = architecture_metadata.get("physical_layer", {})
     if not isinstance(physical_layer, dict):
         physical_layer = {}
+    compiler_node_semantics = compiler_layer.get("node_semantics", "logical_qubit")
+    compiler_node_count = int(target.total_qubits)
+    topology_layers = {
+        **topology_layers,
+        "compiler": {
+            **compiler_layer,
+            "role": "placement_and_routing",
+            "node_semantics": compiler_node_semantics,
+            "node_count": compiler_node_count,
+            "topology_type": payload["topology_type"],
+        },
+    }
 
     return {
         "architecture_id": payload["architecture_id"],
@@ -126,8 +185,8 @@ def export_target_topology(target: FTarget) -> dict[str, Any]:
             if is_tiled
             else None
         ),
-        "compiler_node_semantics": compiler_layer.get("node_semantics", "logical_qubit"),
-        "compiler_node_count": compiler_layer.get("node_count", int(target.total_qubits)),
+        "compiler_node_semantics": compiler_node_semantics,
+        "compiler_node_count": compiler_node_count,
         "physical_qubit_count": physical_layer.get("physical_qubit_count"),
         "topology_layers": topology_layers,
         "operation_names": payload["native_gate_set"],

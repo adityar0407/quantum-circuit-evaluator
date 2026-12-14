@@ -28,18 +28,26 @@ def resolve_architecture_config(
     if overrides:
         _deep_update(config, overrides)
 
+    layout_changed = config["topology"]["type"] != preset["target_config"]["topology"]["type"]
+    if layout_changed:
+        config.pop("topology_metadata", None)
+
     metadata = {
         "architecture_preset": preset["id"],
         "display_name": preset["display_name"],
         "category": preset["category"],
-        "implemented_as": preset["implemented_as"],
+        "implemented_as": config["topology"]["type"] if layout_changed else preset["implemented_as"],
         "references": deepcopy(preset["references"]),
         "limitations": deepcopy(preset["limitations"]),
         "support_status": preset["support_status"],
     }
+    if layout_changed:
+        metadata["limitations"] = [
+            "This layout overrides the preset's logical graph. The preset's physical patch model does not apply."
+        ]
 
     physical_layer_config = _resolve_physical_layer_config(
-        preset.get("physical_layer"),
+        None if layout_changed else preset.get("physical_layer"),
         config["topology"],
     )
     physical_layer = describe_preset_physical_layer(physical_layer_config)
@@ -51,7 +59,7 @@ def resolve_architecture_config(
 
     topology_layers = _describe_topology_layers(
         config=config,
-        preset=preset,
+        preset={} if layout_changed else preset,
         physical_layer=physical_layer,
     )
     if topology_layers is not None:

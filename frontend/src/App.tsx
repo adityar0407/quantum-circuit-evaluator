@@ -19,7 +19,7 @@ import { EstimationStage } from "./components/tool/EstimationStage";
 import { ResultsStage } from "./components/tool/ResultsStage";
 import { ToolShell } from "./components/tool/ToolShell";
 import { SectionLabel } from "./components/tool/ToolPrimitives";
-import { DocsPage } from "./pages/GuidePage";
+import { GuidePage } from "./pages/GuidePage";
 import {
   buildProfile,
   cloneEstimationProfiles,
@@ -578,7 +578,7 @@ export function App() {
   const [qasm, setQasm] = useState(defaultQasm);
   const [targetConfig, setTargetConfig] = useState<TargetConfig>(defaultTargetConfig);
   const [selectedModality, setSelectedModality] = useState<ModalityKey>(defaultModality);
-  const compilerBackend: CompilerBackend = "auto";
+  const [compilerBackend, setCompilerBackend] = useState<CompilerBackend>("auto");
   const resourceEstimator = "microsoft_qre" as const;
   const [estimationProfiles, setEstimationProfiles] = useState<EstimationProfiles>(() => cloneEstimationProfiles());
   const [resourceCapabilities, setResourceCapabilities] = useState<ResourceCapabilities>();
@@ -587,7 +587,8 @@ export function App() {
   const [modalitySettings, setModalitySettings] = useState(() => cloneModalitySettings(defaultModality));
   const [circuitSummary, setCircuitSummary] = useState<CircuitSummary>();
   const [circuitPreview, setCircuitPreview] = useState<CircuitPreview>();
-  const [targetPreview, setTargetPreview] = useState<TargetPreview>();
+  const [previewResponse, setTargetPreview] = useState<{ config: TargetConfig; preview: TargetPreview }>();
+  const targetPreview = previewResponse?.config === targetConfig ? previewResponse?.preview : undefined;
   const [runResult, setRunResult] = useState<TranspileResponse>();
   const [status, setStatus] = useState<WorkStatus>("idle");
   const [message, setMessage] = useState<string>();
@@ -650,11 +651,14 @@ export function App() {
   function updateTopology(key: string, value: string | number) {
     setTargetConfig((current) => ({
       ...current,
+      topology_metadata: key === "type" && value !== current.topology.type ? undefined : current.topology_metadata,
       topology: {
         ...current.topology,
         [key]: value,
       },
     }));
+    setTargetPreview(undefined);
+    setRunResult(undefined);
   }
 
   function applyArchitecturePreset(presetId: string, presets = architecturePresets) {
@@ -827,7 +831,7 @@ export function App() {
     setMessage("Building target");
     try {
       const preview = await previewTarget(targetConfig);
-      setTargetPreview(preview);
+      setTargetPreview({ config: targetConfig, preview });
       setStatus("ready");
       setMessage("Target ready");
     } catch (error) {
@@ -840,6 +844,11 @@ export function App() {
     if (architectureIsUnsupported) {
       setStatus("error");
       setMessage("This architecture is documented as unsupported and cannot be compiled yet.");
+      return;
+    }
+    if (compilerBackend === "pandora" && targetConfig.topology.type === "custom_coupling_map") {
+      setStatus("error");
+      setMessage("Select Qiskit FTarget or Auto to compile a custom logical coupling map.");
       return;
     }
     setStatus("loading");
@@ -859,6 +868,7 @@ export function App() {
 
   function resetDefaults() {
     setQasm("");
+    setCompilerBackend("auto");
     const defaultPreset = architecturePresets.find((preset) => preset.id === defaultTargetConfig.architecture_preset);
     if (defaultPreset) {
       applyArchitecturePreset(defaultPreset.id);
@@ -908,7 +918,7 @@ export function App() {
     return (
         <>
         <TopToolbar view={view} />
-        <DocsPage />
+        <GuidePage />
         <AppFooter view={view} />
       </>
     );
@@ -977,13 +987,22 @@ export function App() {
             architectureIsUnsupported={architectureIsUnsupported}
             architectureLimitations={architectureLimitations}
             status={status}
+            compilerBackend={compilerBackend}
+            onSelectCompiler={(compiler) => {
+              setCompilerBackend(compiler);
+              setRunResult(undefined);
+            }}
             onApplyArchitecturePreset={applyArchitecturePreset}
             onToggleAdvanced={() => setShowAdvancedArchitecture((current) => !current)}
             onHandlePreview={handlePreview}
             onRun={handleRun}
             onUpdateTopology={updateTopology}
             onUpdateModalitySetting={updateModalitySetting}
-            onSetTargetConfig={setTargetConfig}
+            onSetTargetConfig={(config) => {
+              setTargetConfig(config);
+              setTargetPreview(undefined);
+              setRunResult(undefined);
+            }}
             onProceed={() => (window.location.hash = "estimation")}
             referenceUrl={referenceUrl}
             formatReferenceLabel={formatReferenceLabel}

@@ -69,8 +69,6 @@ def select_compiler_backend(
             "pandora_gate_threshold": PANDORA_GATE_THRESHOLD,
             "pandora_qubit_threshold": PANDORA_QUBIT_THRESHOLD,
             "pandora_threshold_status": "not_applied",
-            "pandora_gate_threshold": PANDORA_GATE_THRESHOLD,
-            "pandora_qubit_threshold": PANDORA_QUBIT_THRESHOLD,
             "pandora_supported_topologies": sorted(pandora.supported_topologies),
         },
         "routing_input": {

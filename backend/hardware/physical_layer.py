@@ -200,6 +200,13 @@ def assess_physical_layer(
     else:
         status = "fits"
 
+    count_scope = physical_layer.get("count_scope", "declared_capacity")
+    if count_scope == "data_patch_floor":
+        verdict = (
+            f"The preset models {declared_physical} physical qubits for the data patches at "
+            f"d={distance}. Complete device capacity is unspecified."
+        )
+
     return {
         "physical_layer_version": physical_layer.get(
             "physical_layer_version", PHYSICAL_LAYER_VERSION
@@ -207,6 +214,7 @@ def assess_physical_layer(
         "status": status,
         "device": {
             "physical_qubit_count": declared_physical,
+            "count_scope": count_scope,
             "qec_code": code,
             "code_distance": distance,
             "physical_qubits_per_logical": data_capacity["physical_qubits_per_logical"],
@@ -248,6 +256,11 @@ def describe_preset_physical_layer(physical_layer: dict[str, Any] | None) -> dic
     return {
         "physical_layer_version": PHYSICAL_LAYER_VERSION,
         "physical_qubit_count": declared_physical,
+        "count_scope": (
+            "data_patch_floor"
+            if physical_layer.get("capacity_mode") == "one_patch_per_compiler_node"
+            else "declared_capacity"
+        ),
         "qec_code": code,
         "code_distance": distance,
         "physical_qubits_per_logical": per_logical,

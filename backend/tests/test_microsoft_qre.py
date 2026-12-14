@@ -173,6 +173,44 @@ class TestMicrosoftQreEstimator(unittest.TestCase):
         self.assertGreater(metrics["runtime"], 0)
         self.assertGreater(len(metrics["factories"]), 0)
 
+    def test_qft5_routing_overhead_reaches_qre_after_swap_decomposition(self) -> None:
+        complete = complete_target(5)
+        line = complete_target(5)
+        line["topology"]["coupling_map"] = [
+            [source, target]
+            for node in range(4)
+            for source, target in ((node, node + 1), (node + 1, node))
+        ]
+        line["physical_device"] = {
+            "qubit_count": 25,
+            "coupling_map": [[0, 24]],
+            "source": "Test device",
+        }
+
+        baseline = compile_qasm(QFT5_QASM, complete, compiler_backend="qiskit_ftarget")
+        routed = compile_qasm(QFT5_QASM, line, compiler_backend="qiskit_ftarget")
+
+        baseline_cx = baseline["compiled"]["operation_counts"]["cx"]
+        routed_cx = routed["compiled"]["operation_counts"]["cx"]
+        self.assertGreater(routed_cx, baseline_cx)
+        self.assertNotIn("swap", routed["compiled"]["operation_counts"])
+        export = routed["artifacts"]["reproducible_run_export"]
+        placement = export["compilation"]["placement_routing"]
+        self.assertEqual(placement["routing_swaps"], 0)
+        self.assertEqual(placement["routing_swaps_basis"], "net_explicit_swaps_in_optimized_output")
+        self.assertGreater(placement["routing_stage"]["explicit_swap_count"], 0)
+        layers = export["compilation"]["topology_layers"]
+        self.assertEqual(layers["compiler"]["coupling_map"], line["topology"]["coupling_map"])
+        self.assertEqual(layers["physical_device"]["coupling_map"], [[0, 24]])
+        self.assertEqual(layers["physical_device"]["qubit_count"], 25)
+        trace_operations = export["qre_input"]["logical_ir_to_qre_mapping"]
+        self.assertEqual(
+            sum(operation["qre_instructions"].count("CNOT") for operation in trace_operations),
+            routed_cx,
+        )
+        self.assertGreater(routed["metrics"]["runtime"], baseline["metrics"]["runtime"])
+        self.assertEqual(export["qre_input"]["trace_operation_summary"]["instruction_counts"]["CNOT"], routed_cx)
+
     def test_qft5_matches_pinned_qdk_qre_golden_result(self) -> None:
         golden = json.loads((FIXTURES / "qft5_qdk_qre_1.29.1.json").read_text())
         result = compile_qasm(

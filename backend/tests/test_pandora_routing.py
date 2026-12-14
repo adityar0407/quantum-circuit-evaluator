@@ -536,6 +536,7 @@ cx q[0],q[3];
         self.assertNotIn("cu1", result["transpiled"]["operation_counts"])
         assessment = result["metrics"]["physical_layer_assessment"]
         self.assertEqual(assessment["device"]["physical_qubit_count"], 2401)
+        self.assertEqual(assessment["device"]["count_scope"], "data_patch_floor")
         self.assertEqual(assessment["device"]["logical_qubits_available"], 49)
         self.assertEqual(
             assessment["program"]["logical_qubits_required"],

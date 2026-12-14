@@ -1,5 +1,6 @@
 import { ArrowRight, RefreshCw, Settings2 } from "lucide-react";
-import type { ArchitecturePreset, TargetConfig, TargetPreview } from "../../api/types";
+import { useState } from "react";
+import type { ArchitecturePreset, CompilerBackend, CouplingMapInput, TargetConfig, TargetPreview } from "../../api/types";
 import type { ModalityKey, ModalitySettings } from "../../state/defaults";
 import { modalityPresets } from "../../state/defaults";
 import { PanelCard, SectionLabel, SurfaceMetric } from "./ToolPrimitives";
@@ -92,6 +93,80 @@ function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
+function parseCouplingMap(text: string, label: string): CouplingMapInput {
+  const { qubit_count, coupling_map, source } = asRecord(JSON.parse(text));
+  if (typeof qubit_count !== "number" || !Number.isSafeInteger(qubit_count) || qubit_count < 1) {
+    throw new Error(`${label} needs a positive integer qubit_count.`);
+  }
+  if (!Array.isArray(coupling_map) || coupling_map.some((edge) =>
+    !Array.isArray(edge) || edge.length !== 2 || edge[0] === edge[1]
+    || edge.some((node) => !Number.isSafeInteger(node) || node < 0 || node >= qubit_count)
+  )) {
+    throw new Error(`${label} needs directed pairs of distinct qubit indices within qubit_count.`);
+  }
+  if (source !== undefined && (typeof source !== "string" || !source.trim())) {
+    throw new Error(`${label} source must be a nonempty string.`);
+  }
+  return { qubit_count, coupling_map, source };
+}
+
+function CouplingMapInputs({ config, onApply }: {
+  config: TargetConfig;
+  onApply: (config: TargetConfig) => void;
+}) {
+  const [logicalText, setLogicalText] = useState(() => config.topology.type === "custom_coupling_map"
+    ? JSON.stringify({ qubit_count: config.topology.num_qubits, coupling_map: config.topology.coupling_map }, null, 2)
+    : "");
+  const [physicalText, setPhysicalText] = useState(() => config.physical_device
+    ? JSON.stringify(config.physical_device, null, 2)
+    : "");
+  const [error, setError] = useState("");
+
+  function applyMaps() {
+    try {
+      const logical = logicalText.trim() ? parseCouplingMap(logicalText, "Logical map") : undefined;
+      const physical = physicalText.trim() ? parseCouplingMap(physicalText, "Physical map") : undefined;
+      onApply({
+        ...config,
+        topology: logical ? {
+          type: "custom_coupling_map",
+          num_qubits: logical.qubit_count,
+          coupling_map: logical.coupling_map,
+        } : config.topology,
+        topology_metadata: logical ? undefined : config.topology_metadata,
+        physical_device: physical,
+      });
+      setError("");
+    } catch (error) {
+      setError(error instanceof SyntaxError ? "Enter valid JSON for each map." : (error as Error).message);
+    }
+  }
+
+  return (
+    <div className="subsection-block">
+      <h4>Custom coupling maps</h4>
+      <p className="field-hint">
+        Enter JSON with a qubit_count and a coupling_map of directed pairs. Include both directions if needed.
+      </p>
+      <div className="form-grid">
+        <label className="field">
+          <span>Logical patch adjacency</span>
+          <textarea rows={4} value={logicalText} onChange={(event) => setLogicalText(event.target.value)}
+            placeholder={'{"qubit_count": 2, "coupling_map": [[0, 1], [1, 0]]}'} />
+        </label>
+        <label className="field">
+          <span>Physical device map (reference)</span>
+          <textarea rows={4} value={physicalText} onChange={(event) => setPhysicalText(event.target.value)}
+            placeholder={'{"qubit_count": 4, "coupling_map": [[0, 1]], "source": "Device specification"}'} />
+        </label>
+      </div>
+      <p className="field-hint">Only the logical map controls routing. A blank logical field keeps the current layout.</p>
+      <button type="button" className="secondary" onClick={applyMaps}>Apply coupling maps</button>
+      {error ? <p className="field-hint" role="alert">{error}</p> : null}
+    </div>
+  );
+}
+
 function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
@@ -108,6 +183,7 @@ function friendlyImplementedAs(value: string): string {
     tiled_k_nearest: "Nearest-neighbor tile layout",
     heavy_hex: "Heavy-hex coupling graph",
     heavy_square: "Heavy-square coupling graph",
+    custom_coupling_map: "Custom logical coupling map",
     unsupported: "Reference only",
   };
   return labels[value] ?? humanizeKey(value);
@@ -249,6 +325,8 @@ export function ArchitectureStage(props: {
   architectureIsUnsupported: boolean;
   architectureLimitations: string[];
   status: "idle" | "loading" | "ready" | "error";
+  compilerBackend: CompilerBackend;
+  onSelectCompiler: (compiler: CompilerBackend) => void;
   onApplyArchitecturePreset: (value: string) => void;
   onToggleAdvanced: () => void;
   onHandlePreview: () => void;
@@ -274,6 +352,8 @@ export function ArchitectureStage(props: {
     architectureIsUnsupported,
     architectureLimitations,
     status,
+    compilerBackend,
+    onSelectCompiler,
     onApplyArchitecturePreset,
     onToggleAdvanced,
     onHandlePreview,
@@ -286,9 +366,11 @@ export function ArchitectureStage(props: {
     formatReferenceLabel,
   } = props;
   const topology = targetConfig.topology;
+  const layoutOverridden = selectedArchitecture && topology.type !== selectedArchitecture.target_config.topology.type;
   const topologyMetadata = asRecord(targetConfig.topology_metadata);
   const topologyLayers = asRecord(targetPreview?.topology_layers);
   const compilerTopologyLayer = asRecord(topologyLayers.compiler);
+  const physicalDevice = asRecord(topologyLayers.physical_device);
   const tileRows = asNumber(topology.n_blocks_row, 1);
   const tileColumns = asNumber(topology.n_blocks_col, 1);
   const qubitRows = asNumber(topology.n, 1);
@@ -297,8 +379,9 @@ export function ArchitectureStage(props: {
   const targetQubitCount = targetPreview?.total_qubits ?? (topology.type === "tiled_k_nearest" ? derivedTiledQubitCount : undefined);
   const compilerNodeSemantics = String(targetPreview?.compiler_node_semantics ?? topologyMetadata.node_semantics ?? "logical_qubit");
   const compilerUsesLogicalPatches = compilerNodeSemantics === "logical_surface_code_patch";
-  const targetCountLabel = compilerUsesLogicalPatches ? "Logical patches" : "Target qubits";
+  const targetCountLabel = compilerUsesLogicalPatches ? "Logical patches" : "Logical routing nodes";
   const physicalQubitCount = targetPreview?.physical_qubit_count;
+  const physicalFloorUnmodeled = targetPreview !== undefined && physicalQubitCount == null;
   const topologyExplanation = String(compilerTopologyLayer.explanation ?? topologyMetadata.explanation ?? "");
 
   return (
@@ -351,20 +434,32 @@ export function ArchitectureStage(props: {
               </div>
               <div className="field static-field architecture-span-wide">
                 <span>Connectivity model</span>
-                <strong title={selectedArchitecture ? friendlyImplementedAs(selectedArchitecture.implemented_as) : "Loading"}>
-                  {selectedArchitecture ? friendlyImplementedAs(selectedArchitecture.implemented_as) : "Loading"}
-                </strong>
+                <strong>{friendlyImplementedAs(String(topology.type))}</strong>
               </div>
               <div className="field static-field architecture-span-compact">
                 <span>Compiler basis</span>
                 <strong title={modalityPresets[inferredModality].label}>{modalityPresets[inferredModality].label}</strong>
               </div>
             </div>
+            <label className="field">
+              <span>Compiler</span>
+              <select
+                value={compilerBackend}
+                onChange={(event) => onSelectCompiler(event.target.value as CompilerBackend)}
+              >
+                <option value="auto">Auto (Qiskit FTarget)</option>
+                <option value="qiskit_ftarget">Qiskit FTarget</option>
+                <option value="pandora" disabled={topology.type === "custom_coupling_map"}>Pandora</option>
+              </select>
+            </label>
+            {topology.type === "custom_coupling_map" && compilerBackend === "pandora" ? (
+              <p className="field-hint">Select Qiskit FTarget or Auto for this custom logical map.</p>
+            ) : null}
 
             {selectedArchitecture ? (
               <div className="subsection-block">
                 <h4>{selectedArchitecture.display_name}</h4>
-                <p className="body-copy">{selectedArchitecture.limitations[0] ?? "No architecture notes available."}</p>
+                {layoutOverridden ? null : <p className="body-copy">{selectedArchitecture.limitations[0] ?? "No architecture notes available."}</p>}
                 <div className="detail-list architecture-reference-list">
                   {selectedArchitecture.references.map((reference) => (
                     <div key={reference}>
@@ -399,7 +494,7 @@ export function ArchitectureStage(props: {
               </button>
               {showAdvancedArchitecture ? (
                 <div className="advanced-block">
-                  <p className="field-hint">Change these settings to build a custom qubit layout instead of using the selected preset.</p>
+                  <p className="field-hint">Generate the logical graph used for circuit routing.</p>
                   <div className="form-grid">
                     <label className="field">
                       <span>Layout pattern</span>
@@ -407,10 +502,15 @@ export function ArchitectureStage(props: {
                         <option value="tiled_k_nearest">Nearest-neighbor tile layout</option>
                         <option value="heavy_hex">Heavy-hex graph</option>
                         <option value="heavy_square">Heavy-square graph</option>
+                        {topology.type === "custom_coupling_map" ? <option value="custom_coupling_map">Custom logical map</option> : null}
                       </select>
                     </label>
-                    <NumericField label="Tile rows" value={asNumber(topology.n_blocks_row, 1)} onChange={(value) => onUpdateTopology("n_blocks_row", value)} />
-                    <NumericField label="Tile columns" value={asNumber(topology.n_blocks_col, 1)} onChange={(value) => onUpdateTopology("n_blocks_col", value)} />
+                    {topology.type !== "custom_coupling_map" ? (
+                      <>
+                        <NumericField label="Tile rows" value={asNumber(topology.n_blocks_row, 1)} onChange={(value) => onUpdateTopology("n_blocks_row", value)} />
+                        <NumericField label="Tile columns" value={asNumber(topology.n_blocks_col, 1)} onChange={(value) => onUpdateTopology("n_blocks_col", value)} />
+                      </>
+                    ) : null}
                     {topology.type === "tiled_k_nearest" ? (
                       <>
                         <NumericField label={compilerUsesLogicalPatches ? "Logical patches per tile row" : "Qubits per tile row"} value={asNumber(topology.n, 1)} onChange={(value) => onUpdateTopology("n", value)} />
@@ -419,12 +519,12 @@ export function ArchitectureStage(props: {
                         <NumericField label="Neighbor reach between tiles" value={asNumber(topology.k_inter, 1)} onChange={(value) => onUpdateTopology("k_inter", value)} />
                         <NumericField label="Inter-tile connectors" value={asNumber(topology.connector_local, 1)} onChange={(value) => onUpdateTopology("connector_local", value)} />
                       </>
-                    ) : (
+                    ) : topology.type !== "custom_coupling_map" ? (
                       <>
-                        <NumericField label="Code distance or scale" value={asNumber(topology.d, 3)} onChange={(value) => onUpdateTopology("d", value)} />
+                        <NumericField label="Graph generator distance" value={asNumber(topology.d, 3)} onChange={(value) => onUpdateTopology("d", value)} />
                         <NumericField label="Inter-block coupling count" value={asNumber(topology.k_inter, 1)} onChange={(value) => onUpdateTopology("k_inter", value)} />
                       </>
-                    )}
+                    ) : null}
                   </div>
                   {topology.type === "tiled_k_nearest" ? (
                     <div className="topology-definition" aria-label="Derived tile layout">
@@ -433,6 +533,7 @@ export function ArchitectureStage(props: {
                       <p><strong>Neighbor reach</strong> is Manhattan distance on the tile grid. A value of {asNumber(topology.k_intra, 1)} does not guarantee exactly that many neighbors per qubit.</p>
                     </div>
                   ) : null}
+                  <CouplingMapInputs key={selectedArchitectureId} config={targetConfig} onApply={onSetTargetConfig} />
                 </div>
               ) : null}
             </div>
@@ -458,15 +559,34 @@ export function ArchitectureStage(props: {
         <div className="stack-column">
           <PanelCard
             label="Topology preview"
-            title={targetPreview?.architecture_id ?? selectedArchitecture?.display_name ?? "Architecture graph"}
+            title={layoutOverridden ? friendlyImplementedAs(String(topology.type)) : (selectedArchitecture?.display_name ?? "Architecture graph")}
             className="topology-preview-card"
           >
             <div className="summary-strip architecture-preview-strip">
               <SurfaceMetric label="Circuit logical qubits" value={circuitQubitCount ?? "-"} />
               <SurfaceMetric label={targetCountLabel} value={targetQubitCount ?? "-"} />
-              <SurfaceMetric label="Physical data-patch floor" value={physicalQubitCount ?? "-"} />
+              <SurfaceMetric
+                label="Physical data-patch floor"
+                value={physicalQubitCount ?? (physicalFloorUnmodeled ? "Not modeled" : "-")}
+              />
               <SurfaceMetric label="Connections" value={targetPreview?.total_edges ?? "-"} />
             </div>
+            {topology.type === "heavy_hex" || topology.type === "heavy_square" ? (
+              <p className="field-hint">
+                This generated graph is used for logical routing. Enter explicit patch adjacency to model a particular device.
+              </p>
+            ) : null}
+            {typeof physicalDevice.qubit_count === "number" ? (
+              <p className="field-hint">
+                Physical device reference · {physicalDevice.qubit_count.toLocaleString()} qubits
+                {typeof physicalDevice.source === "string" ? ` · ${physicalDevice.source}` : ""}
+              </p>
+            ) : null}
+            {physicalFloorUnmodeled ? (
+              <p className="field-hint">
+                This target has no physical patch model. Run an estimate to see how many physical qubits the circuit requires.
+              </p>
+            ) : null}
             {topologyExplanation ? (
               <div className="inline-note topology-width-note">
                 <p>{topologyExplanation}</p>

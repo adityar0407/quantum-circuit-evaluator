@@ -4,6 +4,7 @@ import json
 import os
 import socket
 import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -29,7 +30,7 @@ class PandoraCompiler:
 
     def __init__(self) -> None:
         self.repo_root = Path(__file__).resolve().parents[3]
-        self.python_path = self.repo_root / ".venv" / "bin" / "python"
+        self.python_path = Path(sys.executable)
         self.runner_path = Path(__file__).resolve().with_name("pandora_runner.py")
         self.db_config = {
             "host": "127.0.0.1",
@@ -41,7 +42,7 @@ class PandoraCompiler:
     def compile(self, qasm: str, target_config: dict[str, Any]) -> CompilationResult:
         if not self.python_path.exists():
             raise CompilerBackendUnavailable(
-                "Pandora environment was not found. Expected .venv/bin/python in the repo root."
+                "Pandora could not find the Python interpreter used by the backend."
             )
 
         circuit = circuit_from_qasm(qasm)

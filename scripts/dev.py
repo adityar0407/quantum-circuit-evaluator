@@ -13,12 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIR = ROOT / "frontend"
-VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
-
-
-def ensure_exists(path: Path, description: str) -> None:
-    if not path.exists():
-        raise SystemExit(f"{description} not found: {path}")
+VENV_PYTHON = ROOT / "venv" / "bin" / "python"
+LEGACY_VENV_PYTHON = ROOT / ".venv" / "bin" / "python"
 
 
 def ensure_port_free(port: int, label: str) -> None:
@@ -47,7 +43,9 @@ def terminate_process(process: subprocess.Popen[str]) -> None:
 
 
 def main() -> int:
-    ensure_exists(VENV_PYTHON, "Virtualenv Python")
+    python = VENV_PYTHON if VENV_PYTHON.exists() else LEGACY_VENV_PYTHON
+    if not python.exists():
+        raise SystemExit("Create the Python environment with `python3.11 -m venv venv`.")
     if shutil.which("npm") is None:
         raise SystemExit("npm is not available on PATH.")
 
@@ -56,7 +54,7 @@ def main() -> int:
 
     backend = subprocess.Popen(
         [
-            str(VENV_PYTHON),
+            str(python),
             "-m",
             "uvicorn",
             "backend.api.app:app",

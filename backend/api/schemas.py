@@ -57,6 +57,7 @@ class TargetPreviewResponse(BaseModel):
     compiler_node_count: Optional[int] = None
     physical_qubit_count: Optional[int] = None
     topology_layers: dict[str, Any] = Field(default_factory=dict)
+    architecture_limitations: list[str] = Field(default_factory=list)
     operation_names: list[str]
     nodes: list[GraphNode]
     edges: list[GraphEdge]

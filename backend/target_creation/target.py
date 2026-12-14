@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 from backend.hardware.connectivity import k_nearest_tiled_coupling_map, generate_modular_layout
 import json
 from qiskit.transpiler import Target
@@ -87,6 +89,14 @@ class FTarget(Target):
             else:
                 raise ValueError("For 'custom_coupling_map', 'coupling_map' must be a CouplingMap or list of edges.")
             
+            width = self.topology.get("num_qubits")
+            if width is not None:
+                if type(width) is not int or width < max(1, self.cmap.size()):
+                    raise ValueError("topology.num_qubits must include every logical coupling-map node.")
+                if isinstance(raw_cmap, CouplingMap):
+                    self.cmap = deepcopy(raw_cmap)
+                for node in range(self.cmap.size(), width):
+                    self.cmap.add_physical_qubit(node)
             self.total_qubits = self.cmap.size()
             self.n_block = self.total_qubits  # Default: treat custom maps as one single block
 

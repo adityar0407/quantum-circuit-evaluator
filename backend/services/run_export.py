@@ -74,6 +74,7 @@ def build_reproducible_run_export(
                 "removed_inactive_qubits": qre_trace.get("removed_inactive_qubit_count"),
                 "mapped_operation_count": qre_trace.get("mapped_operation_count"),
                 "skipped_operation_count": qre_trace.get("skipped_operation_count"),
+                "instruction_counts": qre_trace.get("instruction_counts"),
             },
             "active_qubit_mapping": qre_trace.get("qubit_mapping", {}),
             "logical_ir_to_qre_mapping": qre_trace.get("mapped_operations", []),
@@ -148,8 +149,22 @@ def _topology_layers(compilation: CompilationResult) -> dict[str, Any]:
     architecture_metadata = target_config.get("architecture_metadata", {})
     if not isinstance(architecture_metadata, dict):
         return {}
-    topology_layers = architecture_metadata.get("topology_layers", {})
-    return topology_layers if isinstance(topology_layers, dict) else {}
+    layers = architecture_metadata.get("topology_layers", {})
+    layers = layers if isinstance(layers, dict) else {}
+    coupling_map = getattr(compilation.target, "cmap", None)
+    if coupling_map is None:
+        return layers
+    return {
+        **layers,
+        "compiler": {
+            "role": "placement_and_routing",
+            "node_semantics": "logical_qubit",
+            **layers.get("compiler", {}),
+            "topology_type": compilation.target.type,
+            "node_count": compilation.target.total_qubits,
+            "coupling_map": [list(edge) for edge in coupling_map.get_edges()],
+        },
+    }
 
 
 def _compiler_configuration(compilation: CompilationResult, routing_artifacts: dict[str, Any]) -> dict[str, Any]:
@@ -164,11 +179,15 @@ def _compiler_configuration(compilation: CompilationResult, routing_artifacts: d
 def _placement_routing(compilation: CompilationResult, routing_artifacts: dict[str, Any]) -> dict[str, Any]:
     logical_ir = compilation.logical_ir.to_dict() if compilation.logical_ir is not None else {}
     compiler_metadata = logical_ir.get("metadata", {}).get("compiler_metadata", {})
+    topology_lowering = compilation.artifacts.get("topology_lowering") or {}
     return {
         "placements": logical_ir.get("placements", []),
         "original_layout": compiler_metadata.get("original_layout"),
         "final_layout": compiler_metadata.get("final_layout"),
         "routing_swaps": compiler_metadata.get("routing_swaps"),
+        "routing_swaps_basis": compiler_metadata.get("routing_swaps_basis"),
+        "routing_stage": compiler_metadata.get("routing_stage"),
+        "router_inserted_swaps": topology_lowering.get("routing_swaps"),
         "routing_artifacts": routing_artifacts,
     }
 

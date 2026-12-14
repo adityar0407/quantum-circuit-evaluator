@@ -97,8 +97,15 @@ export function ResultsStage({
   const hasPhysicalLayerAssessment = Object.keys(physicalLayerAssessment).length > 0;
   const physicalLayerFits = physicalLayerAssessment.status === "fits";
   const physicalLayerDistanceMismatch = physicalLayerAssessment.status === "distance_mismatch";
+  const physicalCountIsFloor = physicalDevice.count_scope === "data_patch_floor";
   const deviceDistance = physicalDevice.code_distance;
   const estimatorDistanceMatches = physicalEstimator.matches_device_code_distance;
+  const compilation = asRecord(reproducibleExport.compilation);
+  const placement = asRecord(compilation.placement_routing);
+  const routingStage = asRecord(placement.routing_stage);
+  const traceInput = asRecord(reproducibleExport.qre_input);
+  const traceSummary = asRecord(traceInput.trace_operation_summary);
+  const qdkGateCounts = traceSummary.instruction_counts as Record<string, number> | undefined;
 
   return (
     <section id="results" className="workspace-section results-stage">
@@ -125,13 +132,20 @@ export function ResultsStage({
 
       <div className={estimatorSucceeded ? "estimator-status" : "estimator-status estimator-status-neutral"}>
         <strong>{estimatorSucceeded ? "Estimate completed" : "Estimate returned"}</strong>
-        <span>Microsoft QRE calculated these quantum-computer requirements locally. It did not consume quantum hardware to perform the calculation.</span>
+        <span>
+          Microsoft QRE calculated the resource requirements for this circuit.
+          {!hasPhysicalLayerAssessment && estimatorSucceeded
+            ? " This target has no modeled physical capacity for a fit check."
+            : ""}
+        </span>
       </div>
 
       {hasPhysicalLayerAssessment ? (
         <PanelCard
           title={
-            physicalLayerDistanceMismatch
+            physicalCountIsFloor
+              ? "Estimate and preset data-patch floor"
+              : physicalLayerDistanceMismatch
               ? "Capacity is available, but the code distances do not match"
               : physicalLayerFits
                 ? "The selected machine has enough physical capacity"
@@ -139,7 +153,7 @@ export function ResultsStage({
           }
           description={String(physicalLayerAssessment.verdict ?? "Physical-layer capacity was evaluated for this run.")}
           actions={(
-            <span className={`support-status-chip ${physicalLayerDistanceMismatch ? "status-approximate" : physicalLayerFits ? "" : "status-unsupported"}`.trim()}>
+            physicalCountIsFloor ? null : <span className={`support-status-chip ${physicalLayerDistanceMismatch ? "status-approximate" : physicalLayerFits ? "" : "status-unsupported"}`.trim()}>
               {physicalLayerDistanceMismatch ? "Distance mismatch" : physicalLayerFits ? "Fits" : "Does not fit"}
             </span>
           )}
@@ -147,11 +161,11 @@ export function ResultsStage({
         >
           <dl className="physical-accounting-grid">
             <div>
-              <dt>Physical qubits available</dt>
+              <dt>{physicalCountIsFloor ? "Physical data-patch floor" : "Physical qubits available"}</dt>
               <dd>{formatNumber(physicalDevice.physical_qubit_count)}</dd>
             </div>
             <div>
-              <dt>Logical capacity at d={formatNumber(deviceDistance)}</dt>
+              <dt>{physicalCountIsFloor ? "Modeled logical patches" : "Logical capacity"} at d={formatNumber(deviceDistance)}</dt>
               <dd>{formatNumber(physicalDevice.logical_qubits_available)}</dd>
             </div>
             <div>
@@ -190,9 +204,22 @@ export function ResultsStage({
             <SurfaceMetric label="Original depth" value={formatNumber(runResult.original.depth)} />
             <SurfaceMetric label="Compiled depth" value={formatNumber(runResult.transpiled.depth)} />
             <SurfaceMetric label="Compiled operations" value={formatNumber(runResult.transpiled.gate_count)} />
+            {typeof routingStage.explicit_swap_count === "number" ? (
+              <SurfaceMetric label="SWAPs after SABRE" value={formatNumber(routingStage.explicit_swap_count)} />
+            ) : null}
+            {typeof placement.router_inserted_swaps === "number" ? (
+              <SurfaceMetric label="SWAPs inserted by Pandora" value={formatNumber(placement.router_inserted_swaps)} />
+            ) : null}
           </div>
           {compiledCircuitPreview?.diagram ? <pre className="circuit-preview">{compiledCircuitPreview.diagram}</pre> : null}
-          <div className="subsection-block"><h4>Operation counts</h4><OperationList counts={runResult.transpiled.operation_counts} /></div>
+          <div className="subsection-block"><h4>Original operations</h4><OperationList counts={runResult.original.operation_counts} /></div>
+          <div className="subsection-block"><h4>Compiled operations</h4><OperationList counts={runResult.transpiled.operation_counts} /></div>
+          {qdkGateCounts ? (
+            <div className="subsection-block">
+              <h4>QDK input operations</h4>
+              <OperationList counts={qdkGateCounts} />
+            </div>
+          ) : null}
         </div>
       </details>
 

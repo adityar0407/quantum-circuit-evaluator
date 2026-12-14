@@ -1,30 +1,26 @@
-# Virtual environments
-venv/
-.venv/
-.venv-pandora/
-.pandora-postgres/
-.tmp/
-nisq_ftqc_env/
-
-# Python cache
+# Python environments and generated files
+/venv/
+/.venv/
 __pycache__/
 *.pyc
+*.egg-info/
+/.pytest_cache/
 
-# macOS junk
+# Local data and test output
+/.pandora-postgres/
+/.tmp/
+/test_plots/
+/research/papers/**/*.pdf
+
+# Editor and notebook files
 .DS_Store
-
-# Jupyter
 .ipynb_checkpoints/
+/.vscode/
+/.agents/
+/.claude/
+/.codex/
+/.impeccable/
 
 # Node frontend
 node_modules/
-frontend/dist/
-
-# VS Code
-.vscode/
-
-#images
-*.png
-*.jpg
-*.jpeg
-*.pdf
+/frontend/dist/
