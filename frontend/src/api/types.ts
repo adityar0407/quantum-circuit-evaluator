@@ -15,6 +15,7 @@ export type CircuitPreview = CircuitSummary & {
 export type TargetConfig = {
   architecture_preset?: string;
   architecture_metadata?: Record<string, unknown>;
+  topology_metadata?: Record<string, unknown>;
   topology: Record<string, unknown>;
   profile: Record<string, unknown>;
 };
@@ -88,6 +89,10 @@ export type TargetPreview = {
   qubit_count_formula?: string;
   k_intra?: number;
   k_intra_semantics?: string;
+  compiler_node_semantics?: string;
+  compiler_node_count?: number;
+  physical_qubit_count?: number;
+  topology_layers?: Record<string, unknown>;
   operation_names: string[];
   native_gate_set?: string[];
   allowed_coupling_edges?: Array<{ source: number; target: number }>;

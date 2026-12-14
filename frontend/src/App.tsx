@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BarChart3, Cpu, PanelsTopLeft, Play, RotateCcw } from "lucide-react";
 import { fetchArchitectureCapabilities, fetchResourceCapabilities, previewTarget, transpileCircuit, validateCircuit } from "./api/client";
+import { constructToQasm, isConstructCircuit } from "./api/construct";
 import type {
   ArchitecturePreset,
   CircuitPreview,
@@ -222,12 +223,15 @@ function parseCircuitFileContent(fileName: string, content: string): string {
   if (normalizedName.endsWith(".qasm")) {
     return content;
   }
-  if (normalizedName.endsWith(".json")) {
+  if (normalizedName.endsWith(".json") || normalizedName.endsWith(".circuit")) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(content);
     } catch {
       throw new Error("Uploaded JSON file is not valid JSON.");
+    }
+    if (normalizedName.endsWith(".circuit") || isConstructCircuit(parsed)) {
+      return constructToQasm(parsed);
     }
     const qasm = extractQasmFromJsonValue(parsed);
     if (!qasm) {
@@ -235,7 +239,7 @@ function parseCircuitFileContent(fileName: string, content: string): string {
     }
     return qasm;
   }
-  throw new Error("Unsupported file type. Upload a .qasm or .json circuit file.");
+  throw new Error("Unsupported file type. Upload a .qasm, .json, or .circuit file.");
 }
 
 function resolveViewFromHash(hash: string): AppView {

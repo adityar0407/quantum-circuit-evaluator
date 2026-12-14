@@ -1867,6 +1867,51 @@ a {
   max-width: none;
 }
 
+.physical-capacity-card {
+  max-width: none;
+}
+
+.physical-accounting-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-5) 0 0;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.physical-accounting-grid div {
+  min-width: 0;
+}
+
+.physical-accounting-grid dt {
+  color: var(--text-soft);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.physical-accounting-grid dd {
+  margin: 7px 0 0;
+  color: var(--text);
+  font-size: 1.12rem;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.physical-accounting-note,
+.physical-accounting-distance-note {
+  max-width: 72ch;
+  margin: var(--space-4) 0 0;
+  color: var(--text-soft);
+  line-height: 1.6;
+}
+
+.physical-accounting-distance-note {
+  color: var(--warning);
+  font-weight: 650;
+}
+
 .results-guidance {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1874,6 +1919,12 @@ a {
   margin-top: var(--space-5);
   padding-top: var(--space-5);
   border-top: 1px solid var(--line);
+}
+
+@media (max-width: 720px) {
+  .physical-accounting-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .results-guidance h4,

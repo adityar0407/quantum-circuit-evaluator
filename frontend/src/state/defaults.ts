@@ -306,6 +306,12 @@ export const defaultTargetConfig: TargetConfig = {
     k_inter: 1,
     connector_local: 1,
   },
+  topology_metadata: {
+    layer: "logical_patch",
+    node_semantics: "logical_surface_code_patch",
+    count_label: "Logical patches",
+    explanation: "Compiler-facing adjacency of encoded logical patches, not a physical-qubit lattice.",
+  },
   profile: buildProfile(defaultModality, cloneModalitySettings(defaultModality)),
 };
 

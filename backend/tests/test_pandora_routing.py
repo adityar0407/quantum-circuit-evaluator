@@ -352,6 +352,18 @@ class TestPandoraRouting(unittest.TestCase):
         self.assertIn("Pandora basis normalization", str(ctx.exception))
         self.assertIn("cu1", str(ctx.exception))
 
+    def test_pandora_reports_unsupported_gates_from_single_runner_launch(self) -> None:
+        compiler = PandoraCompiler()
+        scan = {"unsupported_operations": ["h"], "supported_qiskit_gates": ["cx"]}
+        output = SimpleNamespace(stdout=json.dumps({"support_scan": scan}), stderr="")
+
+        with patch.object(compiler, "_database_is_available", return_value=False):
+            with patch("backend.services.compilers.pandora_compiler.subprocess.run", return_value=output) as runner:
+                with self.assertRaisesRegex(CompilerError, "Unsupported operations after topology legalization: h"):
+                    compiler.compile(SMALL_QASM, target_config=TARGET_CONFIG)
+
+        runner.assert_called_once()
+
     def test_pandora_receives_architecture_constraints_in_artifacts(self) -> None:
         compiler = PandoraCompiler()
 
@@ -522,6 +534,36 @@ cx q[0],q[3];
         self.assertEqual(result["compiler"], "qiskit_ftarget")
         self.assertIn("rz", result["transpiled"]["operation_counts"])
         self.assertNotIn("cu1", result["transpiled"]["operation_counts"])
+        assessment = result["metrics"]["physical_layer_assessment"]
+        self.assertEqual(assessment["device"]["physical_qubit_count"], 2401)
+        self.assertEqual(assessment["device"]["logical_qubits_available"], 49)
+        self.assertEqual(
+            assessment["program"]["logical_qubits_required"],
+            result["original"]["num_qubits"],
+        )
+        self.assertTrue(assessment["program"]["fits_logical_capacity"])
+        self.assertEqual(assessment["status"], "does_not_fit")
+        self.assertEqual(
+            result["artifacts"]["physical_layer_assessment"],
+            assessment,
+        )
+        self.assertEqual(
+            result["artifacts"]["reproducible_run_export"]["results"][
+                "physical_layer_assessment"
+            ],
+            assessment,
+        )
+        topology_layers = result["artifacts"]["reproducible_run_export"][
+            "compilation"
+        ]["topology_layers"]
+        self.assertEqual(
+            topology_layers["compiler"]["node_semantics"],
+            "logical_surface_code_patch",
+        )
+        self.assertEqual(topology_layers["physical"]["physical_qubit_count"], 2401)
+        self.assertTrue(
+            any("Physical-layer capacity check" in warning for warning in result["warnings"])
+        )
 
     def test_pandora_rejects_unsupported_topology_types(self) -> None:
         compiler = PandoraCompiler()

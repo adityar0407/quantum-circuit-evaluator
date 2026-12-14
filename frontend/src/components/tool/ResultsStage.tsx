@@ -24,6 +24,10 @@ function formatRuntime(metrics: Record<string, unknown>): string {
     : formatDuration(metrics.runtime);
 }
 
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
 function OperationList({ counts }: { counts?: Record<string, number> }) {
   const entries = Object.entries(counts ?? {});
   if (!entries.length) return <div className="chip-list-empty">No operations available</div>;
@@ -86,6 +90,15 @@ export function ResultsStage({
 
   const compilerName = compilerLabels[runResult.compiler as CompilerBackend] ?? runResult.compiler;
   const estimatorSucceeded = qreExecution.status === "succeeded";
+  const physicalLayerAssessment = asRecord(metrics.physical_layer_assessment);
+  const physicalDevice = asRecord(physicalLayerAssessment.device);
+  const physicalProgram = asRecord(physicalLayerAssessment.program);
+  const physicalEstimator = asRecord(physicalLayerAssessment.estimator);
+  const hasPhysicalLayerAssessment = Object.keys(physicalLayerAssessment).length > 0;
+  const physicalLayerFits = physicalLayerAssessment.status === "fits";
+  const physicalLayerDistanceMismatch = physicalLayerAssessment.status === "distance_mismatch";
+  const deviceDistance = physicalDevice.code_distance;
+  const estimatorDistanceMatches = physicalEstimator.matches_device_code_distance;
 
   return (
     <section id="results" className="workspace-section results-stage">
@@ -114,6 +127,53 @@ export function ResultsStage({
         <strong>{estimatorSucceeded ? "Estimate completed" : "Estimate returned"}</strong>
         <span>Microsoft QRE calculated these quantum-computer requirements locally. It did not consume quantum hardware to perform the calculation.</span>
       </div>
+
+      {hasPhysicalLayerAssessment ? (
+        <PanelCard
+          title={
+            physicalLayerDistanceMismatch
+              ? "Capacity is available, but the code distances do not match"
+              : physicalLayerFits
+                ? "The selected machine has enough physical capacity"
+                : "The selected machine does not have enough physical capacity"
+          }
+          description={String(physicalLayerAssessment.verdict ?? "Physical-layer capacity was evaluated for this run.")}
+          actions={(
+            <span className={`support-status-chip ${physicalLayerDistanceMismatch ? "status-approximate" : physicalLayerFits ? "" : "status-unsupported"}`.trim()}>
+              {physicalLayerDistanceMismatch ? "Distance mismatch" : physicalLayerFits ? "Fits" : "Does not fit"}
+            </span>
+          )}
+          className="physical-capacity-card"
+        >
+          <dl className="physical-accounting-grid">
+            <div>
+              <dt>Physical qubits available</dt>
+              <dd>{formatNumber(physicalDevice.physical_qubit_count)}</dd>
+            </div>
+            <div>
+              <dt>Logical capacity at d={formatNumber(deviceDistance)}</dt>
+              <dd>{formatNumber(physicalDevice.logical_qubits_available)}</dd>
+            </div>
+            <div>
+              <dt>Program logical width</dt>
+              <dd>{formatNumber(physicalProgram.logical_qubits_required)}</dd>
+            </div>
+            <div>
+              <dt>Full QRE requirement</dt>
+              <dd>{formatNumber(physicalEstimator.physical_qubits_required)}</dd>
+            </div>
+          </dl>
+          <p className="physical-accounting-note">
+            The logical-capacity value prices data patches with the preset&apos;s cited {formatNumber(physicalDevice.physical_qubits_per_logical)}-physical-qubit footprint.
+            The QRE total is broader and may include routing space, ancillas, and magic-state factories.
+          </p>
+          {estimatorDistanceMatches === false ? (
+            <p className="physical-accounting-distance-note">
+              Distance check: this device preset is documented at d={formatNumber(deviceDistance)}, while QRE selected d={formatNumber(physicalEstimator.selected_code_distance)}.
+            </p>
+          ) : null}
+        </PanelCard>
+      ) : null}
 
       <PanelCard label="What this means" title={interpretation.headline} description={interpretation.summary} className="results-interpretation">
         <div className="results-guidance">

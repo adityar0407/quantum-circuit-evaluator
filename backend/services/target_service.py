@@ -13,13 +13,15 @@ class TargetBuildError(ValueError):
 
 def build_target(config: dict[str, Any]) -> FTarget:
     try:
-        resolved = _resolve_target_config(config)
+        resolved = resolve_target_config(config)
         return FTarget(resolved)
     except Exception as exc:
         raise TargetBuildError(f"Invalid target configuration: {exc}") from exc
 
 
-def _resolve_target_config(config: dict[str, Any]) -> dict[str, Any]:
+def resolve_target_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Resolve a preset-backed request into the effective FTarget configuration."""
+
     if "architecture_preset" not in config:
         return config
 
@@ -27,7 +29,7 @@ def _resolve_target_config(config: dict[str, Any]) -> dict[str, Any]:
     overrides = {
         key: value
         for key, value in config.items()
-        if key not in {"architecture_preset"}
+        if key not in {"architecture_preset", "architecture_metadata"}
     }
     return resolve_architecture_config(preset_id, overrides=overrides or None)
 
@@ -72,6 +74,10 @@ def preview_target(config: dict[str, Any]) -> dict:
         "qubit_count_formula": topology["qubit_count_formula"],
         "k_intra": topology["k_intra"],
         "k_intra_semantics": topology["k_intra_semantics"],
+        "compiler_node_semantics": topology["compiler_node_semantics"],
+        "compiler_node_count": topology["compiler_node_count"],
+        "physical_qubit_count": topology["physical_qubit_count"],
+        "topology_layers": topology["topology_layers"],
         "operation_names": topology["operation_names"],
         "nodes": topology["nodes"],
         "edges": topology["edges"],
@@ -85,6 +91,18 @@ def export_target_topology(target: FTarget) -> dict[str, Any]:
     block_rows = int(getattr(target, "n_blocks_row", 1))
     block_columns = int(getattr(target, "n_blocks_col", 1))
     qubits_per_block = int(target.n_block)
+    architecture_metadata = target.config.get("architecture_metadata", {})
+    if not isinstance(architecture_metadata, dict):
+        architecture_metadata = {}
+    topology_layers = architecture_metadata.get("topology_layers", {})
+    if not isinstance(topology_layers, dict):
+        topology_layers = {}
+    compiler_layer = topology_layers.get("compiler", {})
+    if not isinstance(compiler_layer, dict):
+        compiler_layer = {}
+    physical_layer = architecture_metadata.get("physical_layer", {})
+    if not isinstance(physical_layer, dict):
+        physical_layer = {}
 
     return {
         "architecture_id": payload["architecture_id"],
@@ -108,6 +126,10 @@ def export_target_topology(target: FTarget) -> dict[str, Any]:
             if is_tiled
             else None
         ),
+        "compiler_node_semantics": compiler_layer.get("node_semantics", "logical_qubit"),
+        "compiler_node_count": compiler_layer.get("node_count", int(target.total_qubits)),
+        "physical_qubit_count": physical_layer.get("physical_qubit_count"),
+        "topology_layers": topology_layers,
         "operation_names": payload["native_gate_set"],
         "native_gate_set": payload["native_gate_set"],
         "allowed_coupling_edges": payload["allowed_coupling_edges"],

@@ -20,6 +20,9 @@ from backend.services.compilers.pandora_topology import validate_compiled_circui
 from backend.services.target_service import build_target, export_target_topology
 
 
+PANDORA_RUNNER_TIMEOUT_SECONDS = 120
+
+
 class PandoraCompiler:
     key = "pandora"
     supported_topologies = {"tiled_k_nearest", "heavy_hex", "heavy_square"}
@@ -29,7 +32,7 @@ class PandoraCompiler:
         self.python_path = self.repo_root / ".venv" / "bin" / "python"
         self.runner_path = Path(__file__).resolve().with_name("pandora_runner.py")
         self.db_config = {
-            "host": "localhost",
+            "host": "127.0.0.1",
             "port": 55432,
             "user": None,
             "database": "pandora",
@@ -52,17 +55,6 @@ class PandoraCompiler:
         legalization_artifacts = legalized.artifacts
         legalized_qasm = export_circuit_to_qasm(legalized_circuit)
 
-        support_scan = self._support_scan(legalized_qasm)
-        unsupported_operations = support_scan.get("unsupported_operations", [])
-        if unsupported_operations:
-            supported = ", ".join(support_scan.get("supported_qiskit_gates", []))
-            unsupported = ", ".join(unsupported_operations)
-            raise CompilerError(
-                "Pandora support preflight failed. "
-                f"Unsupported operations after topology legalization: {unsupported}. "
-                f"Supported Pandora operations: {supported}"
-            )
-
         try:
             use_database = self._database_is_available() and _database_mode_supported_for_circuit(legalized_circuit)
             completed = subprocess.run(
@@ -79,19 +71,23 @@ class PandoraCompiler:
                 check=True,
                 env=self._subprocess_env(),
                 text=True,
-                timeout=60,
+                timeout=PANDORA_RUNNER_TIMEOUT_SECONDS,
             )
         except subprocess.CalledProcessError as exc:
             detail = exc.stderr.strip() or exc.stdout.strip() or str(exc)
             raise CompilerError(f"Pandora translation failed: {detail}") from exc
         except subprocess.TimeoutExpired as exc:
-            raise CompilerError("Pandora translation timed out after 60 seconds.") from exc
+            raise CompilerError(
+                f"Pandora runner timed out after {PANDORA_RUNNER_TIMEOUT_SECONDS} seconds "
+                "during startup, translation, or database optimization."
+            ) from exc
 
         try:
             artifacts = self._load_runner_json(completed.stdout)
         except json.JSONDecodeError as exc:
             raise CompilerError(f"Pandora returned invalid JSON: {completed.stdout}") from exc
 
+        support_scan = self._support_scan(artifacts)
         compiled_circuit = legalized_circuit
         if artifacts.get("optimized_qasm"):
             compiled_circuit = circuit_from_qasm(artifacts["optimized_qasm"])
@@ -127,32 +123,18 @@ class PandoraCompiler:
                 f"Received topology type: {topology_type}"
             )
 
-    def _support_scan(self, qasm: str) -> dict[str, Any]:
-        try:
-            completed = subprocess.run(
-                [str(self.python_path), str(self.runner_path)],
-                input=json.dumps(
-                    {
-                        "qasm": qasm,
-                        "mode": "support_scan",
-                    }
-                ),
-                capture_output=True,
-                check=True,
-                env=self._subprocess_env(),
-                text=True,
-                timeout=30,
+    @staticmethod
+    def _support_scan(artifacts: dict[str, Any]) -> dict[str, Any]:
+        scan = artifacts["support_scan"]
+        if scan["unsupported_operations"]:
+            unsupported = ", ".join(scan["unsupported_operations"])
+            supported = ", ".join(scan["supported_qiskit_gates"])
+            raise CompilerError(
+                "Pandora support preflight failed. "
+                f"Unsupported operations after topology legalization: {unsupported}. "
+                f"Supported Pandora operations: {supported}"
             )
-        except subprocess.CalledProcessError as exc:
-            detail = exc.stderr.strip() or exc.stdout.strip() or str(exc)
-            raise CompilerError(f"Pandora support preflight failed: {detail}") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise CompilerError("Pandora support preflight timed out after 30 seconds.") from exc
-
-        try:
-            return self._load_runner_json(completed.stdout)
-        except json.JSONDecodeError as exc:
-            raise CompilerError(f"Pandora support preflight returned invalid JSON: {completed.stdout}") from exc
+        return scan
 
     def _database_is_available(self) -> bool:
         try:

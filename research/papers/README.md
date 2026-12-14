@@ -9,8 +9,9 @@ This folder stores the paper set used to ground the current architecture presets
   - `square_grid_surface_code/quantum_error_correction_below_surface_code_threshold_2408.13687.pdf`
   - `square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf`
 - Mapping:
-  - Implemented as `tiled_k_nearest` with `k_intra = 1` on a single square block.
-  - Rationale: both papers use surface-code style nearest-neighbor superconducting layouts, which are well represented by the existing 2D Manhattan grid generator.
+  - The compiler-facing topology is a `tiled_k_nearest` 7 × 7 graph whose nodes are encoded logical patches.
+  - Each compiler node expands to the cited distance-5 footprint of 25 data and 24 syndrome qubits, producing a 2,401-physical-qubit data-patch floor for the 49-node logical graph.
+  - The paper's measured 49-qubit lattice is retained as the reference layout for one logical patch; it is not exposed to the compiler as 49 logical qubits.
 
 ### `superconducting_topology_suite`
 - Paper:

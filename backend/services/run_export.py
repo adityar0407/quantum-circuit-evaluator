@@ -54,6 +54,7 @@ def build_reproducible_run_export(
             "compiler_warnings": compilation.warnings,
             "placement_routing": _placement_routing(compilation, routing_artifacts),
             "architecture_comparison": comparison_readiness,
+            "topology_layers": _topology_layers(compilation),
         },
         "logical_ir": {
             "serialized": logical_ir,
@@ -104,6 +105,7 @@ def build_reproducible_run_export(
             "runtime": metrics.get("runtime"),
             "runtime_unit": metrics.get("runtime_unit"),
             "estimated_error": metrics.get("logical_error"),
+            "physical_layer_assessment": metrics.get("physical_layer_assessment"),
             "qre_metrics": metrics,
         },
         "limitations": [
@@ -137,6 +139,17 @@ def _compiler_version(compiler: str) -> str:
         except Exception:
             return "unknown"
     return "unknown"
+
+
+def _topology_layers(compilation: CompilationResult) -> dict[str, Any]:
+    target_config = getattr(compilation.target, "config", {})
+    if not isinstance(target_config, dict):
+        return {}
+    architecture_metadata = target_config.get("architecture_metadata", {})
+    if not isinstance(architecture_metadata, dict):
+        return {}
+    topology_layers = architecture_metadata.get("topology_layers", {})
+    return topology_layers if isinstance(topology_layers, dict) else {}
 
 
 def _compiler_configuration(compilation: CompilationResult, routing_artifacts: dict[str, Any]) -> dict[str, Any]:

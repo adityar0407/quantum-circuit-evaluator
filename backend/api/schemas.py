@@ -53,6 +53,10 @@ class TargetPreviewResponse(BaseModel):
     qubit_count_formula: Optional[str] = None
     k_intra: Optional[int] = None
     k_intra_semantics: Optional[str] = None
+    compiler_node_semantics: str = "logical_qubit"
+    compiler_node_count: Optional[int] = None
+    physical_qubit_count: Optional[int] = None
+    topology_layers: dict[str, Any] = Field(default_factory=dict)
     operation_names: list[str]
     nodes: list[GraphNode]
     edges: list[GraphEdge]

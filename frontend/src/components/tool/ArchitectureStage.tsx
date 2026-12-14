@@ -286,12 +286,20 @@ export function ArchitectureStage(props: {
     formatReferenceLabel,
   } = props;
   const topology = targetConfig.topology;
+  const topologyMetadata = asRecord(targetConfig.topology_metadata);
+  const topologyLayers = asRecord(targetPreview?.topology_layers);
+  const compilerTopologyLayer = asRecord(topologyLayers.compiler);
   const tileRows = asNumber(topology.n_blocks_row, 1);
   const tileColumns = asNumber(topology.n_blocks_col, 1);
   const qubitRows = asNumber(topology.n, 1);
   const qubitColumns = asNumber(topology.m, 1);
   const derivedTiledQubitCount = tileRows * tileColumns * qubitRows * qubitColumns;
   const targetQubitCount = targetPreview?.total_qubits ?? (topology.type === "tiled_k_nearest" ? derivedTiledQubitCount : undefined);
+  const compilerNodeSemantics = String(targetPreview?.compiler_node_semantics ?? topologyMetadata.node_semantics ?? "logical_qubit");
+  const compilerUsesLogicalPatches = compilerNodeSemantics === "logical_surface_code_patch";
+  const targetCountLabel = compilerUsesLogicalPatches ? "Logical patches" : "Target qubits";
+  const physicalQubitCount = targetPreview?.physical_qubit_count;
+  const topologyExplanation = String(compilerTopologyLayer.explanation ?? topologyMetadata.explanation ?? "");
 
   return (
     <section id="architecture" className="workspace-section">
@@ -405,8 +413,8 @@ export function ArchitectureStage(props: {
                     <NumericField label="Tile columns" value={asNumber(topology.n_blocks_col, 1)} onChange={(value) => onUpdateTopology("n_blocks_col", value)} />
                     {topology.type === "tiled_k_nearest" ? (
                       <>
-                        <NumericField label="Qubits per tile row" value={asNumber(topology.n, 1)} onChange={(value) => onUpdateTopology("n", value)} />
-                        <NumericField label="Qubits per tile column" value={asNumber(topology.m, 1)} onChange={(value) => onUpdateTopology("m", value)} />
+                        <NumericField label={compilerUsesLogicalPatches ? "Logical patches per tile row" : "Qubits per tile row"} value={asNumber(topology.n, 1)} onChange={(value) => onUpdateTopology("n", value)} />
+                        <NumericField label={compilerUsesLogicalPatches ? "Logical patches per tile column" : "Qubits per tile column"} value={asNumber(topology.m, 1)} onChange={(value) => onUpdateTopology("m", value)} />
                         <NumericField label="Neighbor reach inside tile" value={asNumber(topology.k_intra, 1)} onChange={(value) => onUpdateTopology("k_intra", value)} />
                         <NumericField label="Neighbor reach between tiles" value={asNumber(topology.k_inter, 1)} onChange={(value) => onUpdateTopology("k_inter", value)} />
                         <NumericField label="Inter-tile connectors" value={asNumber(topology.connector_local, 1)} onChange={(value) => onUpdateTopology("connector_local", value)} />
@@ -420,8 +428,8 @@ export function ArchitectureStage(props: {
                   </div>
                   {topology.type === "tiled_k_nearest" ? (
                     <div className="topology-definition" aria-label="Derived tile layout">
-                      <div><span>Qubits in each tile</span><strong>{qubitRows} × {qubitColumns} = {qubitRows * qubitColumns}</strong></div>
-                      <div><span>Total target qubits</span><strong>{tileRows} × {tileColumns} × {qubitRows * qubitColumns} = {derivedTiledQubitCount}</strong></div>
+                      <div><span>{compilerUsesLogicalPatches ? "Logical patches in each tile" : "Qubits in each tile"}</span><strong>{qubitRows} × {qubitColumns} = {qubitRows * qubitColumns}</strong></div>
+                      <div><span>{compilerUsesLogicalPatches ? "Total logical patches" : "Total target qubits"}</span><strong>{tileRows} × {tileColumns} × {qubitRows * qubitColumns} = {derivedTiledQubitCount}</strong></div>
                       <p><strong>Neighbor reach</strong> is Manhattan distance on the tile grid. A value of {asNumber(topology.k_intra, 1)} does not guarantee exactly that many neighbors per qubit.</p>
                     </div>
                   ) : null}
@@ -454,15 +462,20 @@ export function ArchitectureStage(props: {
             className="topology-preview-card"
           >
             <div className="summary-strip architecture-preview-strip">
-              <SurfaceMetric label="Circuit qubits" value={circuitQubitCount ?? "-"} />
-              <SurfaceMetric label="Target qubits" value={targetQubitCount ?? "-"} />
+              <SurfaceMetric label="Circuit logical qubits" value={circuitQubitCount ?? "-"} />
+              <SurfaceMetric label={targetCountLabel} value={targetQubitCount ?? "-"} />
+              <SurfaceMetric label="Physical data-patch floor" value={physicalQubitCount ?? "-"} />
               <SurfaceMetric label="Connections" value={targetPreview?.total_edges ?? "-"} />
-              <SurfaceMetric label="Available operations" value={targetPreview?.operation_names.length ?? "-"} />
             </div>
+            {topologyExplanation ? (
+              <div className="inline-note topology-width-note">
+                <p>{topologyExplanation}</p>
+              </div>
+            ) : null}
             {circuitQubitCount !== undefined && targetQubitCount !== undefined && circuitQubitCount !== targetQubitCount ? (
               <div className="inline-note topology-width-note">
                 <p>
-                  This target has {targetQubitCount} qubits while the circuit starts with {circuitQubitCount}. The full target is used for routing;
+                  This compiler graph has {targetQubitCount} {compilerUsesLogicalPatches ? "logical patches" : "qubits"} while the circuit starts with {circuitQubitCount} logical qubits. The full graph is used for routing;
                   Microsoft QRE receives only qubits touched by compiled operations, with the mapping recorded in the run export.
                 </p>
               </div>

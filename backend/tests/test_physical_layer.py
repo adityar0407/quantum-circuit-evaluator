@@ -6,7 +6,9 @@ import pytest
 
 from backend.hardware.architecture_presets import resolve_architecture_config
 from backend.hardware.physical_layer import PhysicalLayerError
+from backend.hardware.physical_layer import assess_physical_layer
 from backend.hardware.physical_layer import check_algorithm_fits
+from backend.hardware.physical_layer import describe_preset_physical_layer
 from backend.hardware.physical_layer import logical_capacity
 from backend.hardware.physical_layer import physical_qubits_per_logical
 
@@ -59,6 +61,70 @@ class TestCapacityVerdict:
         assert result["logical_qubit_shortfall"] == 0
 
 
+class TestRunLevelAssessment:
+    @pytest.fixture()
+    def physical_layer(self):
+        return describe_preset_physical_layer(
+            {
+                "physical_qubit_count": 49,
+                "qec_code": "surface_code",
+                "code_distance": 5,
+                "logical_qubit_count": 1,
+                "provenance": {},
+            }
+        )
+
+    def test_separates_data_patch_capacity_from_full_qre_total(self, physical_layer):
+        result = assess_physical_layer(
+            physical_layer,
+            logical_qubits_required=1,
+            estimated_physical_qubits_required=1000,
+            estimated_code_distance=5,
+        )
+
+        assert result["program"]["fits_logical_capacity"] is True
+        assert result["program"]["data_patch_physical_qubits_required"] == 49
+        assert result["estimator"]["fits_physical_budget"] is False
+        assert result["estimator"]["physical_qubit_shortfall"] == 951
+        assert result["status"] == "does_not_fit"
+        assert "Data patches fit" in result["verdict"]
+
+    def test_reports_logical_shortfall_before_estimator_overheads(self, physical_layer):
+        result = assess_physical_layer(
+            physical_layer,
+            logical_qubits_required=2,
+            estimated_physical_qubits_required=98,
+            estimated_code_distance=5,
+        )
+
+        assert result["device"]["logical_qubits_available"] == 1
+        assert result["program"]["logical_qubit_shortfall"] == 1
+        assert result["program"]["fits_logical_capacity"] is False
+        assert result["status"] == "does_not_fit"
+
+    def test_records_when_qre_selects_a_different_distance(self, physical_layer):
+        result = assess_physical_layer(
+            physical_layer,
+            logical_qubits_required=1,
+            estimated_physical_qubits_required=17,
+            estimated_code_distance=3,
+        )
+
+        assert result["estimator"]["matches_device_code_distance"] is False
+        assert result["device"]["code_distance"] == 5
+        assert result["estimator"]["selected_code_distance"] == 3
+        assert result["status"] == "distance_mismatch"
+
+    @pytest.mark.parametrize("invalid", [0, -1, 1.5, True])
+    def test_rejects_invalid_estimator_physical_counts(self, physical_layer, invalid):
+        with pytest.raises(PhysicalLayerError):
+            assess_physical_layer(
+                physical_layer,
+                logical_qubits_required=1,
+                estimated_physical_qubits_required=invalid,
+            )
+
+
 class TestSquareGridPreset:
     @pytest.fixture()
     def physical_layer(self):
@@ -66,9 +132,10 @@ class TestSquareGridPreset:
         return config["architecture_metadata"]["physical_layer"]
 
     def test_declares_paper_backed_physical_layer(self, physical_layer):
-        assert physical_layer["physical_qubit_count"] == 49
+        assert physical_layer["physical_qubit_count"] == 2401
         assert physical_layer["code_distance"] == 5
-        assert physical_layer["logical_qubit_count_declared"] == 1
+        assert physical_layer["physical_qubits_per_logical"] == 49
+        assert physical_layer["logical_qubit_count_declared"] == 49
 
     def test_declaration_is_internally_consistent(self, physical_layer):
         assert physical_layer["declaration_consistent"] is True
@@ -77,12 +144,33 @@ class TestSquareGridPreset:
             == physical_layer["logical_qubit_count_declared"]
         )
 
-    def test_surfaces_the_logical_capacity_mismatch(self, physical_layer):
-        """The topology still exposes 49 logical nodes; that must be stated, not hidden."""
-        mismatch = physical_layer["logical_capacity_mismatch"]
-        assert mismatch["logical_nodes_exposed_by_topology"] == 49
-        assert mismatch["logical_qubits_hosted_by_physical_layer"] == 1
-        assert mismatch["overstatement_factor"] == 49.0
+    def test_logical_topology_and_physical_capacity_now_agree(self, physical_layer):
+        assert physical_layer["logical_capacity_mismatch"] is None
+
+    def test_topology_layers_keep_logical_and_physical_nodes_separate(self):
+        metadata = resolve_architecture_config("square_grid_surface_code")[
+            "architecture_metadata"
+        ]
+        layers = metadata["topology_layers"]
+
+        assert layers["compiler"]["node_semantics"] == "logical_surface_code_patch"
+        assert layers["compiler"]["node_count"] == 49
+        assert layers["physical"]["node_semantics"] == "physical_qubit"
+        assert layers["physical"]["logical_patch_count"] == 49
+        assert layers["physical"]["physical_qubit_count"] == 2401
+        assert layers["physical"]["data_qubit_count"] == 1225
+        assert layers["physical"]["syndrome_qubit_count"] == 1176
+
+    def test_physical_capacity_scales_with_logical_topology_override(self):
+        config = resolve_architecture_config(
+            "square_grid_surface_code",
+            overrides={"topology": {"n": 3, "m": 3}},
+        )
+        physical_layer = config["architecture_metadata"]["physical_layer"]
+
+        assert physical_layer["logical_qubit_count_derived"] == 9
+        assert physical_layer["physical_qubit_count"] == 441
+        assert config["architecture_metadata"]["topology_layers"]["compiler"]["node_count"] == 9
 
     def test_every_provenance_source_resolves_to_a_real_file(self, physical_layer):
         sources = [

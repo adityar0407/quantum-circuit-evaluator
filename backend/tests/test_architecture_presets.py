@@ -16,6 +16,22 @@ class TestArchitecturePresets(unittest.TestCase):
 
         self.assertEqual(target.type, "tiled_k_nearest")
         self.assertEqual(target.total_qubits, 49)
+        self.assertEqual(
+            config["topology_metadata"]["node_semantics"],
+            "logical_surface_code_patch",
+        )
+        self.assertEqual(
+            config["architecture_metadata"]["physical_layer"]["physical_qubit_count"],
+            2401,
+        )
+
+    def test_square_grid_preview_labels_compiler_nodes_and_physical_qubits(self) -> None:
+        preview = preview_target({"architecture_preset": "square_grid_surface_code"})
+
+        self.assertEqual(preview["total_qubits"], 49)
+        self.assertEqual(preview["compiler_node_semantics"], "logical_surface_code_patch")
+        self.assertEqual(preview["compiler_node_count"], 49)
+        self.assertEqual(preview["physical_qubit_count"], 2401)
 
     def test_heavy_hex_preset_builds_existing_heavy_hex_target(self) -> None:
         config = resolve_architecture_config("heavy_hex")

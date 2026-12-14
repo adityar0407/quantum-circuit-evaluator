@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Any
 
 from backend.hardware.physical_layer import describe_preset_physical_layer
+from backend.hardware.physical_layer import physical_qubits_per_logical
 
 
 def list_architecture_presets() -> list[dict[str, Any]]:
@@ -24,6 +25,9 @@ def resolve_architecture_config(
 ) -> dict[str, Any]:
     preset = get_architecture_preset(preset_id)
     config = deepcopy(preset["target_config"])
+    if overrides:
+        _deep_update(config, overrides)
+
     metadata = {
         "architecture_preset": preset["id"],
         "display_name": preset["display_name"],
@@ -34,17 +38,26 @@ def resolve_architecture_config(
         "support_status": preset["support_status"],
     }
 
-    physical_layer = describe_preset_physical_layer(preset.get("physical_layer"))
+    physical_layer_config = _resolve_physical_layer_config(
+        preset.get("physical_layer"),
+        config["topology"],
+    )
+    physical_layer = describe_preset_physical_layer(physical_layer_config)
     if physical_layer is not None:
         physical_layer["logical_capacity_mismatch"] = _logical_capacity_mismatch(
             config["topology"], physical_layer
         )
         metadata["physical_layer"] = physical_layer
 
-    config["architecture_metadata"] = metadata
+    topology_layers = _describe_topology_layers(
+        config=config,
+        preset=preset,
+        physical_layer=physical_layer,
+    )
+    if topology_layers is not None:
+        metadata["topology_layers"] = topology_layers
 
-    if overrides:
-        _deep_update(config, overrides)
+    config["architecture_metadata"] = metadata
     return config
 
 
@@ -62,14 +75,8 @@ def _logical_capacity_mismatch(
 ) -> dict[str, Any] | None:
     """Compare logical nodes the topology exposes against what the device can host."""
 
-    if topology.get("type") == "tiled_k_nearest":
-        exposed = (
-            int(topology["n_blocks_row"])
-            * int(topology["n_blocks_col"])
-            * int(topology["n"])
-            * int(topology["m"])
-        )
-    else:
+    exposed = _topology_node_count(topology)
+    if exposed is None:
         return None
 
     hosted = physical_layer["logical_qubit_count_declared"]
@@ -86,6 +93,114 @@ def _logical_capacity_mismatch(
             "layout rather than the physical lattice."
         ),
     }
+
+
+def _resolve_physical_layer_config(
+    physical_layer: dict[str, Any] | None,
+    compiler_topology: dict[str, Any],
+) -> dict[str, Any] | None:
+    if not physical_layer:
+        return None
+
+    resolved = deepcopy(physical_layer)
+    if resolved.get("capacity_mode") != "one_patch_per_compiler_node":
+        return resolved
+
+    logical_qubit_count = _topology_node_count(compiler_topology)
+    if logical_qubit_count is None:
+        raise ValueError(
+            "Physical-layer capacity_mode=one_patch_per_compiler_node requires a countable compiler topology."
+        )
+
+    distance = int(resolved["code_distance"])
+    code = str(resolved.get("qec_code", "surface_code"))
+    per_logical = physical_qubits_per_logical(distance, code)
+    physical_qubit_count = logical_qubit_count * per_logical
+    resolved["logical_qubit_count"] = logical_qubit_count
+    resolved["physical_qubit_count"] = physical_qubit_count
+    provenance = resolved.setdefault("provenance", {})
+    provenance["logical_qubit_count"] = {
+        "origin": "derived",
+        "note": (
+            f"Compiler topology exposes {logical_qubit_count} logical surface-code patch nodes."
+        ),
+    }
+    provenance["physical_qubit_count"] = {
+        "origin": "derived",
+        "source": resolved["reference_patch"]["source"],
+        "note": (
+            f"{logical_qubit_count} logical patches x {per_logical} physical qubits per "
+            f"distance-{distance} patch = {physical_qubit_count}. This is a data-patch floor, "
+            "not a complete fault-tolerant machine total."
+        ),
+    }
+    return resolved
+
+
+def _describe_topology_layers(
+    *,
+    config: dict[str, Any],
+    preset: dict[str, Any],
+    physical_layer: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    topology_metadata = config.get("topology_metadata")
+    physical_topology = preset.get("physical_topology")
+    if not isinstance(topology_metadata, dict) and not isinstance(physical_topology, dict):
+        return None
+
+    compiler_node_count = _topology_node_count(config["topology"])
+    layers: dict[str, Any] = {
+        "compiler": {
+            "role": "placement_and_routing",
+            "node_semantics": (
+                topology_metadata.get("node_semantics", "logical_qubit")
+                if isinstance(topology_metadata, dict)
+                else "logical_qubit"
+            ),
+            "node_count": compiler_node_count,
+            "topology": deepcopy(config["topology"]),
+            "explanation": (
+                topology_metadata.get("explanation")
+                if isinstance(topology_metadata, dict)
+                else "Compiler-facing logical connectivity graph."
+            ),
+        }
+    }
+
+    if isinstance(physical_topology, dict):
+        physical = deepcopy(physical_topology)
+        physical["role"] = "error_correction_hardware"
+        if physical_layer is not None:
+            logical_count = int(physical_layer["logical_qubit_count_derived"])
+            physical_count = int(physical_layer["physical_qubit_count"])
+            reference_patch = physical.get("reference_patch", {})
+            data_per_patch = int(reference_patch.get("data_qubits", 0))
+            syndrome_per_patch = int(reference_patch.get("syndrome_qubits", 0))
+            physical.update(
+                {
+                    "logical_patch_count": logical_count,
+                    "physical_qubit_count": physical_count,
+                    "data_qubit_count": logical_count * data_per_patch,
+                    "syndrome_qubit_count": logical_count * syndrome_per_patch,
+                }
+            )
+        layers["physical"] = physical
+    return layers
+
+
+def _topology_node_count(topology: dict[str, Any]) -> int | None:
+    if topology.get("type") == "tiled_k_nearest":
+        return (
+            int(topology["n_blocks_row"])
+            * int(topology["n_blocks_col"])
+            * int(topology["n"])
+            * int(topology["m"])
+        )
+    if topology.get("type") == "custom_coupling_map":
+        edges = topology.get("coupling_map", [])
+        nodes = {int(node) for edge in edges for node in edge}
+        return max(nodes) + 1 if nodes else 0
+    return None
 
 
 _LOGICAL_SURFACE_PROFILE = {
@@ -156,32 +271,51 @@ _ARCHITECTURE_PRESETS: list[dict[str, Any]] = [
             "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
         ],
         "limitations": [
-            "Uses the existing Manhattan nearest-neighbor tiled generator as a surface-code square lattice model.",
+            "The compiler graph is a scalable 7 x 7 array of logical surface-code patches, not the paper's 7 x 7 physical-qubit lattice.",
             "Captures connectivity and logical gate assumptions, not calibration-cycle timing or decoder latency.",
-            "The 49-qubit topology is a PHYSICAL qubit count taken from arXiv:2207.06431, where those 49 qubits form a single distance-5 logical qubit. The topology layer still exposes them as 49 logical nodes, so a run against this preset compiles more logical qubits than the declared physical layer can host. See physical_layer.logical_capacity_mismatch in the resolved config.",
+            "Each logical node is assigned the paper-backed distance-5 footprint of 49 physical qubits. The resulting 2,401-qubit value is a derived data-patch floor; routing ancillas, lattice-surgery workspace, factories, controls, decoders, and spares are not included in that floor.",
         ],
         "physical_layer": {
-            "physical_qubit_count": 49,
             "qec_code": "surface_code",
             "code_distance": 5,
-            "logical_qubit_count": 1,
+            "capacity_mode": "one_patch_per_compiler_node",
+            "reference_patch": {
+                "physical_qubits": 49,
+                "data_qubits": 25,
+                "syndrome_qubits": 24,
+                "source": "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
+            },
             "provenance": {
-                "physical_qubit_count": {
+                "physical_qubits_per_logical": {
                     "origin": "from_paper",
                     "source": "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
                     "quote": "the 49 qubits used in distance-5",
-                    "note": "25 data + 24 measure qubits on a 72-transmon Sycamore device.",
+                    "note": "One measured patch contains 25 data and 24 measure qubits on a 72-transmon Sycamore device.",
                 },
                 "code_distance": {
                     "origin": "from_paper",
                     "source": "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
                     "quote": "distance-5 surface code logical qubit",
                 },
-                "logical_qubit_count": {
-                    "origin": "derived",
-                    "note": "49 // (2*5^2 - 1) = 1 logical qubit; no physical qubits left over.",
-                },
             },
+        },
+        "physical_topology": {
+            "type": "rotated_surface_code_patch_array",
+            "node_semantics": "physical_qubit",
+            "patch_adjacency": "nearest_neighbor_square_lattice",
+            "reference_patch": {
+                "rows": 7,
+                "columns": 7,
+                "data_qubits": 25,
+                "syndrome_qubits": 24,
+                "physical_qubits": 49,
+                "code_distance": 5,
+                "source": "research/papers/square_grid_surface_code/suppressing_quantum_errors_by_scaling_surface_code_2207.06431.pdf",
+            },
+            "explanation": (
+                "Each compiler node denotes one encoded surface-code patch. The physical layer "
+                "expands every node to the paper-backed 25-data + 24-syndrome-qubit footprint."
+            ),
         },
         "target_config": {
             "topology": {
@@ -193,6 +327,15 @@ _ARCHITECTURE_PRESETS: list[dict[str, Any]] = [
                 "k_intra": 1,
                 "k_inter": 1,
                 "connector_local": 1,
+            },
+            "topology_metadata": {
+                "layer": "logical_patch",
+                "node_semantics": "logical_surface_code_patch",
+                "count_label": "Logical patches",
+                "explanation": (
+                    "This 7 x 7 nearest-neighbor graph is the compiler-facing adjacency of "
+                    "encoded logical patches. It is not the 49-physical-qubit lattice from the paper."
+                ),
             },
             "profile": deepcopy(_LOGICAL_SURFACE_PROFILE),
         },

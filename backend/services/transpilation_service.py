@@ -17,6 +17,8 @@ from backend.services.resource_estimators.base import ResourceEstimatorError
 from backend.services.run_export import build_reproducible_run_export
 from backend.services.target_service import build_target
 from backend.services.target_service import export_target_topology
+from backend.services.target_service import resolve_target_config
+from backend.hardware.physical_layer import assess_physical_layer
 
 PANDORA_GATE_THRESHOLD = 1_000
 PANDORA_QUBIT_THRESHOLD = 50
@@ -113,6 +115,25 @@ def compile_qasm(
         normalized_estimator = _select_resource_estimator(resource_estimator)
         estimator = get_resource_estimator(normalized_estimator)
         metrics = estimator.estimate(compilation)
+        physical_layer_assessment = _build_physical_layer_assessment(
+            target_config=target_config,
+            compilation=compilation,
+            metrics=metrics,
+        )
+        if physical_layer_assessment is not None:
+            metrics["physical_layer_assessment"] = physical_layer_assessment
+            compilation.artifacts["physical_layer_assessment"] = physical_layer_assessment
+            if physical_layer_assessment["status"] == "does_not_fit":
+                compilation.warnings.append(
+                    "Physical-layer capacity check: "
+                    f"{physical_layer_assessment['verdict']} "
+                    "The estimate is retained for diagnosis and comparison; no capacity was invented."
+                )
+            elif physical_layer_assessment["status"] == "distance_mismatch":
+                compilation.warnings.append(
+                    "Physical-layer distance check: "
+                    f"{physical_layer_assessment['verdict']}"
+                )
         compilation.artifacts["reproducible_run_export"] = build_reproducible_run_export(
             qasm=qasm,
             target_config=target_config,
@@ -145,6 +166,34 @@ def compile_qasm(
 
 def transpile_qasm(qasm: str, target_config: dict[str, Any]) -> dict[str, Any]:
     return compile_qasm(qasm, target_config)
+
+
+def _build_physical_layer_assessment(
+    *,
+    target_config: dict[str, Any],
+    compilation: Any,
+    metrics: dict[str, Any],
+) -> dict[str, Any] | None:
+    resolved_config = resolve_target_config(target_config)
+    architecture_metadata = resolved_config.get("architecture_metadata", {})
+    if not isinstance(architecture_metadata, dict):
+        return None
+    physical_layer = architecture_metadata.get("physical_layer")
+    if not isinstance(physical_layer, dict):
+        return None
+
+    estimated_physical = metrics.get("physical_qubits")
+    selected_distance = metrics.get("selected_code_distance")
+    return assess_physical_layer(
+        physical_layer,
+        logical_qubits_required=int(compilation.original_circuit.num_qubits),
+        estimated_physical_qubits_required=(
+            int(estimated_physical) if estimated_physical is not None else None
+        ),
+        estimated_code_distance=(
+            int(selected_distance) if selected_distance is not None else None
+        ),
+    )
 
 
 def _select_resource_estimator(requested_estimator: str) -> str:

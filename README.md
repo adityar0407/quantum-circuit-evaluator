@@ -130,6 +130,14 @@ block. The target width is `n_blocks_row × n_blocks_col × n × m`; therefore
 radius inside a block, not a request for complete connectivity. The architecture
 screen and target-preview API expose this multiplication before compilation.
 
+The square-grid surface-code preset uses two distinct topology layers. Its
+compiler-facing 7 × 7 graph contains 49 encoded logical patches. Each logical
+patch is then assigned the paper-backed distance-5 footprint of 25 data and 24
+syndrome qubits. The resulting 2,401 physical qubits are a derived data-patch
+floor, not a claim that the cited experiment built a 49-logical-qubit device.
+The physical lattice is retained as provenance metadata and is never passed to
+Qiskit or Pandora as 49 independently reliable qubits.
+
 Compiler weights influence compilation decisions. They are not physical gate times or physical error rates. For example, increasing an `SX` compiler weight discourages `SX` during compilation, but estimator support and pricing are controlled separately by the resource-estimation profile.
 
 ## Compiler Backends
@@ -140,7 +148,20 @@ The Qiskit FTarget compiler performs architecture-aware transpilation against th
 
 ### Pandora
 
-Pandora is an alternative compiler and routing path. QCE can attempt Pandora first for supported topologies and then fall back to Qiskit if Pandora cannot process the circuit cleanly.
+Pandora is an alternative compiler and routing path. Select **Pandora** explicitly to use it on a supported topology. Auto mode currently selects Qiskit.
+
+Database-backed rewrites require PostgreSQL on `127.0.0.1:55432` and a dedicated
+database named `pandora`. The database is scratch space: Pandora recreates its
+working tables for each optimization. For an existing project-local PostgreSQL
+cluster, start it from the repo root:
+
+```bash
+pg_ctl -D .pandora-postgres -l .pandora-postgres/postgres.log -o "-p 55432 -h 127.0.0.1" -w start
+psql -X -h 127.0.0.1 -p 55432 -d pandora -c "select current_database()"
+```
+
+Use the PostgreSQL major version recorded in `.pandora-postgres/PG_VERSION`.
+Start this cluster separately from the web app when you want database rewrites.
 
 Run exports record:
 

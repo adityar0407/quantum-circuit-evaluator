@@ -63,14 +63,14 @@ export function CircuitStage({
         <div>
           <SectionLabel>Stage 1</SectionLabel>
           <h2>Circuit input</h2>
-          <p className="section-copy">Load OpenQASM, validate it, and inspect the gate mix before architecture-aware compilation begins.</p>
+          <p className="section-copy">Import a circuit and validate it before choosing a target architecture.</p>
         </div>
         <div className="section-actions">
           <input
             ref={fileInputRef}
             className="visually-hidden"
             type="file"
-            accept=".qasm,.json,application/json,text/plain"
+            accept=".qasm,.json,.circuit,application/json,text/plain"
             onChange={onFileSelected}
           />
           <button type="button" className="secondary" onClick={() => fileInputRef.current?.click()} disabled={status === "loading"}>
@@ -98,7 +98,7 @@ export function CircuitStage({
             value={qasm}
             onChange={(event) => onQasmChange(event.target.value)}
           />
-          <p className="field-hint">Accepted inputs: raw `.qasm` files, or `.json` files that contain an OpenQASM string.</p>
+          <p className="field-hint">Upload an OpenQASM file, JSON containing OpenQASM, or a PsiQuantum Circuit Designer .circuit file. Supported Designer gates are converted to OpenQASM here.</p>
         </PanelCard>
 
         <div className="stack-column">
